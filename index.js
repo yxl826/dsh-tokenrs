@@ -57,6 +57,16 @@ const iso = (ms) => {
   const n = Number(ms);
   return Number.isFinite(n) && n > 0 ? new Date(n).toISOString() : null;
 };
+// 2026-12-07T16:00:00Z → 12-08 00:00（报错/提示里别再出现原始 ISO）
+const fmtLocalDT = (value) => {
+  const t = Date.parse(String(value || ''));
+  if (!Number.isFinite(t)) return String(value || '未知');
+  try {
+    return new Date(t).toLocaleString('zh-CN', {
+      timeZone: 'Asia/Shanghai', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false,
+    }).replace(/\//g, '-');
+  } catch { return String(value || '未知'); }
+};
 const utcDate = () => new Date().toISOString().slice(0, 10);
 const pad2 = (n) => String(n).padStart(2, '0');
 /** 宿主机时区的本地日期（YYYY-MM-DD）。 */
@@ -269,7 +279,7 @@ export function apply(ctx, config = {}) {
     const cmd = m[1].toLowerCase();
     const arg = String(m[2] || '').toLowerCase();
     dbg({ type: 'recv', kind, id, userId, cmd, text: String(text || '').slice(0, 120) });
-    const dedupeKey = `${kind}|${id}|${cmd}`;
+    const dedupeKey = `${kind}|${id}|${cmd}|${arg}`;
     const seen = (globalThis[Symbol.for('dsh-tokenrs.qq.seen')] ||= new Map());
     const now = Date.now();
     if (now - (seen.get(dedupeKey) || 0) < 6000) {
@@ -280,13 +290,15 @@ export function apply(ctx, config = {}) {
 
     if (cmd === cfg.qq.cmdUsage.toLowerCase()) {
       // 回复风格与 SurfCore 的 /use 一致：不先发「正在统计」，直接出图
-      const snap = await fullSnapshot().catch(() => null);
+      // arg === 'refresh' 时跳过 45 秒用量缓存，强制打一次 tokenrs
+      const force = arg === 'refresh';
+      const snap = await fullSnapshot({ force }).catch(() => null);
       const model = cardModel(snap);
       if (!model) { await bot.sendText(kind, id, '读取 tokenrs 数据失败：请到设置页看看插件是否正常。').catch(() => {}); return; }
       const b64 = await renderImage(model).catch(() => null);
       if (b64) {
         const sendKey = `${kind}|${id}|tokenrs-image`;
-        if (!sendOnce(sendKey)) {
+        if (!sendOnce(sendKey) && arg !== 'refresh') {
           dbg({ type: 'skip-dup-image', kind, id });
           log('QQ 去重：30 秒内已发过同一条用量图，跳过');
           return;
@@ -582,7 +594,7 @@ export function apply(ctx, config = {}) {
       if (!cand) {
         const d = drops[0] || null;
         const reason = d?.claimedToday && d?.dailyLimit
-          ? `今天已经领过了（${d.claimedToday}/${d.dailyLimit}），下次重置 ${d.nextResetAt || '未知'}`
+          ? `今天已经领过了（${d.claimedToday}/${d.dailyLimit}），下次重置 ${fmtLocalDT(d.nextResetAt)}`
           : (d && d.gates?.length ? `领取条件未满足：${d.gates.filter((g) => !g.passed).map((g) => g.title || g.kind).join('、')}` : '当前没有可领取的额度');
         return { accountId: acc.id, account: acc.username, ok: false, code: 'not_claimable', reason, drops };
       }
@@ -666,9 +678,9 @@ export function apply(ctx, config = {}) {
     }
   }
 
-  async function fullSnapshot() {
+  async function fullSnapshot(opts = {}) {
     const [usage, accounts] = await Promise.all([
-      getUsage().catch((e) => ({ ok: false, error: String(e?.message || e), keys: [], totals: null, last7: [], last14: [], updatedAt: Date.now() })),
+      getUsage(Boolean(opts && opts.force)).catch((e) => ({ ok: false, error: String(e?.message || e), keys: [], totals: null, last7: [], last14: [], updatedAt: Date.now() })),
       Promise.all(cfg.accounts.map((a) => accountSnapshot(a))),
     ]);
     const resets = accounts
@@ -816,7 +828,7 @@ export function apply(ctx, config = {}) {
   // ── 供其它插件在进程内复用（例如 surfcore-usage 的取值）──────────
   try {
     globalThis[Symbol.for('dsh-tokenrs.bridge')] = {
-      snapshot: (opts = {}) => fullSnapshot(opts),
+      snapshot: (opts = {}) => fullSnapshot(opts || {}),
       claimAll: (accountId) => claimAll(accountId),
       usage: (force = false) => getUsage(force),
     };
@@ -1199,9 +1211,11 @@ export function apply(ctx, config = {}) {
           }
 
           if (pathname === API + '/qq/preview' && req.method === 'GET') {
-            const snap = await fullSnapshot();
+            // ?refresh=1 跳过用量缓存，面板上的「预览卡片」用这个拿最新数字
+            const force = /[?&](refresh|force)=1\b/.test(String(req.url || ''));
+            const snap = await fullSnapshot({ force }).catch(() => null);
             const model = cardModel(snap);
-            const b64 = await renderImage(model);
+            const b64 = await renderImage(model).catch(() => null);
             send(res, 200, { ok: Boolean(b64), model, text: renderText(model), image: b64 || null });
             return;
           }

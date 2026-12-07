@@ -186,6 +186,8 @@ window.__ModuleLoader__.load({
       // ── QQ 内查询（复用 surfcore 的 OneBot 连接）──
       const qq = snap?.qq || {};
       const [qqForm, setQqForm] = useState(null);
+      const [cardImg, setCardImg] = useState('');
+      const [cardBusy, setCardBusy] = useState(false);
       useEffect(() => {
         if (qqForm || !snap) return;
         setQqForm({ enabled: !!qq.enabled, cmdUsage: qq.cmdUsage || 'tokenrs', cmdClaim: qq.cmdClaim || 'tokenrsclaim' });
@@ -211,6 +213,18 @@ window.__ModuleLoader__.load({
           else setNotice('QQ 命令已保存');
           await load();
         } catch (e) { setErr(String(e?.message || e)); } finally { setBusy(''); }
+      };
+
+      // 预览卡片：静态 GET 一次 /qq/preview，把 base64 直接塞进 <img>
+      const onPreviewCard = async () => {
+        setCardBusy(true); setErr(''); setNotice('');
+        try {
+          const res = await fetch(API + '/qq/preview?t=' + Date.now(), { headers: { Accept: 'application/json' } });
+          const data = await res.json();
+          if (data && data.image) setCardImg('data:image/png;base64,' + data.image);
+          else if (data && data.text) setNotice('出图失败，已回退文本：' + String(data.text).split('\n')[0]);
+          else setErr('预览失败：' + String((data && data.error) || '没有返回图片'));
+        } catch (e) { setErr(String(e?.message || e)); } finally { setCardBusy(false); }
       };
 
       const onAddKey = async () => {
@@ -506,6 +520,14 @@ window.__ModuleLoader__.load({
               ),
               h('div', { style: { ...S.desc, marginTop: 8 } },
                 `用法：QQ 里给机器人发 /${qqState.cmdUsage} 出用量图（后面加 refresh 强制刷新）；发 /${qqState.cmdClaim} 领取每日 1 亿额度。只响应 surfcore 里配置的主人 QQ。`),
+            ) : null,
+            h('div', { style: { ...S.row, marginTop: 12 } },
+              h('button', { style: S.ghostSmall, disabled: cardBusy, onClick: onPreviewCard },
+                cardBusy ? '生成中…' : '预览卡片'),
+              h('div', { style: S.desc }, '不经过 QQ，直接看机器人会发出去的那张图。'),
+            ),
+            cardImg ? h('div', { style: { marginTop: 12 } },
+              h('img', { src: cardImg, alt: 'tokenrs 用量卡片预览', style: { width: '100%', maxWidth: 720, borderRadius: 12, display: 'block' } }),
             ) : null,
           ),
 

@@ -1,6 +1,4 @@
-node_modules/
-*.log
-tmp/
-_state.json
-.DS_Store
 dsh-tokenrs-*.tgz
+__pycache__/
+_card.png
+_*.json

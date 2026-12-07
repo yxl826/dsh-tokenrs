@@ -103,6 +103,12 @@ def text_w(draw, s, f):
         return len(s) * 8
 
 
+def text_right(draw, right, y, s, f, fill):
+    """右对齐：把字符串贴到 right 这条竖线上（数字列用，长短不一也能对齐）。"""
+    dr_w = text_w(draw, s, f)
+    draw.text((right - dr_w, y), s, font=f, fill=fill)
+
+
 def bar(draw, x, y, w, h, ratio, color):
     ratio = max(0.0, min(1.0, float(ratio or 0)))
     rounded(draw, (x, y, x + w, y + h), h // 2, CARD2)
@@ -215,13 +221,18 @@ def main():
     dr.text((W - PAD - sw, y + 3), sub, font=f_small, fill=SUB)
     y += 30
 
-    # 表头
+    # 表头（数字列右对齐到同一条边线，与下面的数据行严格对齐）
+    col_today = PAD + 252
+    col_total = PAD + 372
+    col_remain = PAD + 500
+    col_chip = W - PAD - 16
     dr.text((PAD + 16, y), "账号", font=f_small, fill=SUB)
-    dr.text((PAD + 200, y), "今日", font=f_small, fill=SUB)
-    dr.text((PAD + 300, y), "累计", font=f_small, fill=SUB)
-    dr.text((PAD + 420, y), "剩余额度", font=f_small, fill=SUB)
-    dr.text((W - PAD - 96, y), "领取", font=f_small, fill=SUB)
-    y += 24
+    text_right(dr, col_today, y, "今日", f_small, SUB)
+    text_right(dr, col_total, y, "累计", f_small, SUB)
+    text_right(dr, col_remain, y, "今日剩余", f_small, SUB)
+    text_right(dr, col_chip - 16, y, "领取", f_small, SUB)
+    y += 26
+    y += 4
 
     shown_rows = accounts[:7]
     for a in shown_rows:
@@ -231,13 +242,13 @@ def main():
             name = name[:-1]
         if not a.get("ok", True):
             dr.text((PAD + 16, y + 12), name, font=f_body, fill=BAD)
-            dr.text((PAD + 200, y + 13), "拉取失败", font=f_small, fill=BAD)
+            text_right(dr, col_today, y + 13, "拉取失败", f_small, BAD)
         else:
             dr.text((PAD + 16, y + 12), name, font=f_body, fill=TEXT)
-            dr.text((PAD + 200, y + 13), compact(a.get("todayTokens")), font=f_body, fill=ACCENT2)
-            dr.text((PAD + 300, y + 13), compact(a.get("totalTokens")), font=f_body, fill=TEXT)
+            text_right(dr, col_today, y + 13, compact(a.get("todayTokens")), f_body, ACCENT2)
+            text_right(dr, col_total, y + 13, compact(a.get("totalTokens")), f_body, TEXT)
             remain = float(a.get("remainingTokens") or 0)
-            dr.text((PAD + 420, y + 13), compact_short(remain), font=f_body, fill=GOOD if remain > 0 else SUB)
+            text_right(dr, col_remain, y + 13, compact_short(remain), f_body, GOOD if remain > 0 else SUB)
         # 额度状态 chip
         if a.get("claimable"):
             label, color = "可领取", WARN
@@ -246,7 +257,7 @@ def main():
         else:
             label, color = "—", SUB
         lw = text_w(dr, label, f_small)
-        cx = W - PAD - 16 - lw - 16
+        cx = col_chip - 16 - lw - 8
         rounded(dr, (cx, y + 11, cx + lw + 16, y + 33), 11, CARD2)
         dr.text((cx + 8, y + 15), label, font=f_small, fill=color)
         y += 50
