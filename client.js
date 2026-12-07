@@ -482,11 +482,11 @@ window.__ModuleLoader__.load({
             h('div', { style: S.between },
               h('div', null,
                 h('div', { style: S.cardTitle }, 'QQ 内查询用量'),
-                h('div', { style: S.desc }, '需要先安装 surfcore：本插件复用 dsh-surfcore-usage 已经配好的 OneBot 连接和主人 QQ，不单独连机器人。'),
+                h('div', { style: S.desc }, '需要先安装 surfcore：本插件直接复用 surfcore 已经配好的 OneBot 连接（snowluma 段）和主人 QQ，不单独连机器人。'),
                 h('div', { style: S.desc },
                   qq.available === false
-                    ? '没检测到 surfcore 的连接配置（~/.dsh/surfcore-usage/config.json），先在 surfcore 用量插件里配好机器人。'
-                    : (qq.connected ? '机器人连接：已连接' : '机器人连接：未连接（检查 surfcore 的 OneBot 是否在线）')),
+                    ? '没检测到 surfcore 的连接配置（surfcore/config.json 的 snowluma 段），先让 surfcore 把 QQ 桥接跑起来。'
+                    : (qq.connected ? '机器人连接：已连接' : '机器人连接：未连接（检查 surfcore / SnowLuma 的 OneBot 是否在线）')),
               ),
               h('button', { style: qqState.enabled ? S.ghostOn : S.ghost, disabled: busy === 'qq', onClick: onToggleQq },
                 busy === 'qq' ? '保存中…' : (qqState.enabled ? 'QQ 内查询：开' : 'QQ 内查询：关')),
@@ -536,7 +536,7 @@ window.__ModuleLoader__.load({
         render() {
           if (this.state.err) {
             return h('div', { style: { ...S.card, borderColor: ERR } },
-              h('div', { style: { ...S.cardTitle, color: ERR } }, 'tokenrs-connect 面板出错'),
+              h('div', { style: { ...S.cardTitle, color: ERR } }, 'tokenrs 面板出错'),
               h('pre', { style: { fontSize: 11, whiteSpace: 'pre-wrap', wordBreak: 'break-word', color: SUB, margin: '6px 0 0' } },
                 String((this.state.err && this.state.err.stack) || this.state.err)));
           }
@@ -557,7 +557,7 @@ window.__ModuleLoader__.load({
           function () {
             return ctx.slots.inject('settings.section', function () {
               return ctx.slots.register(
-                { name: 'settings.section', id: 'dsh-tokenrs', order: 10, label: function () { return 'tokenrs-connect'; } },
+                { name: 'settings.section', id: 'dsh-tokenrs', order: 10, label: function () { return 'tokenrs 用量'; } },
                 Section,
               );
             }, 'dsh-tokenrs: settings section');

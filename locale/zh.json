@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "tokenrs-connect",
+    "title": "tokenrs 用量",
     "description": "统计 tokenrs 的 token 消耗（多个 API key 汇总），并每天自动领取 tokenrs 赠送的 1 亿 tokens 额度（多账号账号登录领取）。"
   }
 }

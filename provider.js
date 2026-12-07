@@ -264,15 +264,24 @@ export class TokenrsAdapter {
     })
     if (!response.ok) {
       const detail = await response.text().catch(() => '')
-      const error = Object.assign(new Error(`tokenrs HTTP ${response.status}: ${detail.slice(0, 240)}`), {
+      // tokenrs 前面挂的是 openresty：超时/上游挂掉时返回的是整段 HTML，直接塞给前端很难看，
+      // 这里只留一句人话（401/402/429 保留原文，方便判断是哪种额度问题）。
+      const gateway = response.status >= 500 && response.status <= 504
+      const text = gateway
+        ? `tokenrs 网关超时/上游不可用（HTTP ${response.status}，openresty）`
+        : `tokenrs HTTP ${response.status}: ${detail.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 240)}`
+      const error = Object.assign(new Error(text), {
         code: response.status === 401 ? 'AUTH' : response.status === 429 ? 'RATE_LIMIT' : 'UPSTREAM',
         status: response.status,
-        // 401/402/429 或响应体里出现额度/限流字样 → 换号重试
+        // 401/402/429 或响应体里出现额度/限流字样 → 换号重试；
+        // 500~504 是网关/上游临时故障（还没吐过内容），换号也值得试一次。
         retryable:
           response.status === 401 ||
           response.status === 402 ||
+          response.status === 408 ||
           response.status === 429 ||
-          /quota|limit|exceeded|insufficient|balance/i.test(detail),
+          gateway ||
+          /quota|limit|exceeded|insufficient|balance|timeout|timed out/i.test(detail),
       })
       throw error
     }

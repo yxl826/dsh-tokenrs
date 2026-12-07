@@ -1,37 +1,61 @@
-# dsh-tokenrs-connect
+# dsh-tokenrs
 
 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（DSH）插件：把 [tokenrs](https://tokenrs.cc.cd) 的用量统计、每日免费额度领取和模型调用接到一起。
 
 - **用量面板**：多账号、多 API key 汇总，按账号展示今日 / 累计 / 剩余免费额度，14 天趋势图；
 - **每日 1 亿 tokens**：每个 tokenrs 账号每天可领 1 亿 tokens 的免费额度，插件定时自动领取，也可以手动点一下；
 - **模型提供商**：在插件里直接填 tokenrs 账号密码，自动创建 / 复用 API key，注册成 DSH 的模型提供商（路由名 `tokenrs-account`），模型会出现在模型选择列表里；额度用尽时自动切到下一个账号；
-- **QQ 内查询**：在 QQ 里发一条命令，直接回一张按账号统计的用量卡片（复用 `dsh-surfcore-usage` 已配置好的 OneBot 连接）。
+- **QQ 内查询**：在 QQ 里发一条命令，直接回一张按账号统计的用量卡片（复用 [surfcore](https://github.com/yxl826/surfcore) 已配置好的 OneBot 连接，不用另外配机器人）。
 
 插件不修改 DSH 自带的任何功能，只用公开的插件 API（`webServer`、`tools`、`llm`、`credentials` 等）把自身能力挂上去。
 
 ## 安装
 
-```bash
-# 在 DSH 里用插件管理器安装（推荐）
-plugin_manager install_bundle(target="<绝对路径>/dsh-tokenrs")
+三种方式，任选一种。
 
-# 或者命令行
+**1. 在 DSH 设置里装（图形界面）**
+
+1. 打开「设置 → 插件 → 安装插件」；
+2. 选择本仓库目录（或本仓库打包出来的 `.tgz`），确认安装；
+3. 重启 DSH（或刷新页面）。
+
+**2. 命令行 / 让 DSH 里的模型装**
+
+在 DSH 的对话里直接把下面这句话发给模型即可，模型会自己跑插件管理器：
+
+> 帮我安装插件：`install_bundle` 指向 `C:\\path\\to\\dsh-tokenrs`（或这个仓库地址），装完后 `set_bundle` 启用 `dsh-tokenrs`。
+
+等价的命令行 / 工具调用：
+
+```bash
+# 插件管理器（DSH 内）
+plugin_manager install_bundle(target="<绝对路径>/dsh-tokenrs")
+plugin_manager set_bundle(target="dsh-tokenrs", enabled=true)
+
+# 或者直接命令行
 dsh plugin install --profile desktop "<绝对路径>/dsh-tokenrs"
 ```
 
-安装后重启 DSH（或刷新页面），在「设置 → 插件」里会多出 **tokenrs-connect** 一节。
+**3. 从 npm / 本地 tarball**
 
-> 插件内部包名是 `dsh-tokenrs`，仓库 / 插件显示名是 `dsh-tokenrs-connect`。改名包名会导致已安装 bundle 失效，所以保持包名不变。
+```bash
+npm pack            # 生成 dsh-tokenrs-1.1.0.tgz
+plugin_manager install_bundle(target="./dsh-tokenrs-1.1.0.tgz")
+```
+
+安装后重启 DSH（或刷新页面），「设置 → 插件」里会多出 **tokenrs 用量** 一节。
+
+> 插件包名固定是 `dsh-tokenrs`：DSH 的 bundle 是按包名解析的，改包名会让已经装好的条目失效，所以仓库名、显示名都跟着包名走。
 
 ## 开始使用
 
-1. 打开「设置 → 插件 → tokenrs-connect」，填 tokenrs 账号的**用户名和密码**，点「登录 / 添加账号」；
+1. 打开「设置 → 插件 → tokenrs 用量」，填 tokenrs 账号的**用户名和密码**，点「登录 / 添加账号」；
    - 插件会调用 `/api/v1/auth/login` 拿 access token，然后查找 `dsh-plugin-*` 的 key，找不到就自动创建一把并保存；
    - API key 明文只存在本机 `~/.dsh/plugins/.data/dsh-tokenrs/state.json`，不会出现在界面或日志里。
 2. 需要纯统计的话，也可以在「API Key 列表」里直接粘贴 `sk-...`（支持多个 key / 多个账号）。
 3. 打开「每日额度 → 自动领取」（默认开启），插件每 5 分钟检查一次，到点自动领取；也可以点「立即检查 / 领取」。
 4. 在「模型列表（勾选显示）」里选择要暴露给 DSH 的模型；不勾选的不出现在模型选择器里。
-5. 想用 QQ 查询：先安装 `dsh-surfcore-usage` 并配好 OneBot 连接和主人 QQ，然后打开本插件的「QQ 内查询用量」，设置两条命令名（默认 `/tokenrs` 查看用量、`/tokenrsclaim` 领取额度）。只有主人 QQ 发的命令会被响应。
+5. 想用 QQ 查询：先装好 **surfcore** 并把它的 QQ 桥接跑起来（`<surfcore>/config.json` 里的 `snowluma` 段有 `wsUrl` / `httpUrl` / 主人 QQ），然后打开本插件的「QQ 内查询用量」，设置两条命令名（默认 `/tokenrs` 查看用量、`/tokenrsclaim` 领取额度）。只有主人 QQ 发的命令会被响应。
 
 ## 设置项
 
@@ -43,7 +67,7 @@ dsh plugin install --profile desktop "<绝对路径>/dsh-tokenrs"
 | API Key 列表 | 手动粘贴的 key，可用于只做用量统计 |
 | 账号 | tokenrs 用户名 / 密码登录后自动生成，包含模型 key、额度、领取状态 |
 | 模型列表 | 勾选要暴露给 DSH 的模型；「收起列表」可隐藏长列表 |
-| QQ 内查询用量 | 打开后显示两个子项：查询用量命令、领取额度命令。需要先安装 `dsh-surfcore-usage`，复用它的 OneBot 地址 / token / 主人 QQ |
+| QQ 内查询用量 | 打开后显示两个子项：查询用量命令、领取额度命令。需要先安装 **surfcore**，复用它的 OneBot 地址 / token / 主人 QQ |
 
 ## QQ 命令
 
@@ -52,7 +76,7 @@ dsh plugin install --profile desktop "<绝对路径>/dsh-tokenrs"
 | `/tokenrs` | 回一张用量卡片：今日 / 累计 token、费用、14 天趋势、每个账号的今日 / 累计 / 剩余额度 / 领取状态；图片带「tokenrs 用量 YYYY-MM-DD」说明 |
 | `/tokenrsclaim` | 立即为所有账号领取每日额度，回文字汇总 |
 
-- 只响应主人 QQ（`dsh-surfcore-usage` 配置里的 `ownerQQ`），其他人在群里发同名命令会静默忽略；
+- 只响应主人 QQ（surfcore 配置里的 `ownerQQ`），其他人在群里发同名命令会静默忽略；
 - 单条消息 6 秒内去重、同一张图 30 秒内只发一次，避免重载/多连接导致重复回复。
 
 ## 模型提供商
@@ -91,7 +115,7 @@ dsh plugin install --profile desktop "<绝对路径>/dsh-tokenrs"
 
 ## 已知限制
 
-- QQ 功能依赖 `dsh-surfcore-usage` 的 OneBot 配置（`~/.dsh/surfcore-usage/config.json`），没装该插件时开关不可用；
+- QQ 功能依赖 **surfcore** 的 OneBot 配置（`<surfcore>/config.json` 的 `snowluma` 段；旧版 `dsh-surfcore-usage` 缓存在 `~/.dsh/surfcore-usage/config.json` 的配置也能读），没装 surfcore 时开关不可用；
 - 模型提供商依赖宿主 `llm` 服务的适配器契约（duck-typed，无类型依赖），DSH 大版本升级后可能需要适配；
 - tokenrs 的 `/api/v1/keys` 列表不返回 key 明文，明文只保存在本机 state.json；换机器需要重新登录账号；
 - 免费额度是按账号 1 亿 tokens/天，不是按 key；插件已按账号去重，不会把多个 key 的用量重复相加。

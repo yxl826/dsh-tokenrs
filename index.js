@@ -231,7 +231,7 @@ export function apply(ctx, config = {}) {
       enabled: cfg.qq.enabled,
       connected: Boolean(t) && bot.status.connected,
       available: Boolean(t),
-      transportFrom: t ? 'dsh-surfcore-usage' : '',
+      transportFrom: t ? (t.source || 'surfcore') : '',
       ownerQQ: String(bot.status.ownerQQ || (t && t.ownerQQ) || ''),
       cmdUsage: cfg.qq.cmdUsage,
       cmdClaim: cfg.qq.cmdClaim,
@@ -813,7 +813,7 @@ export function apply(ctx, config = {}) {
     }, 2500);
   }
 
-  // ── 供其它插件在进程内复用（surfcore-usage 的 tokenrs 卡片）────────
+  // ── 供其它插件在进程内复用（例如 surfcore-usage 的取值）──────────
   try {
     globalThis[Symbol.for('dsh-tokenrs.bridge')] = {
       snapshot: (opts = {}) => fullSnapshot(opts),

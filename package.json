@@ -32,7 +32,7 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/yxl826/dsh-tokenrs-connect.git"
+    "url": "git+https://github.com/yxl826/dsh-tokenrs.git"
   },
   "keywords": [
     "dsh",
