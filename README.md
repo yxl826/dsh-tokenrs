@@ -119,6 +119,7 @@ plugin_manager install_bundle(target="./dsh-tokenrs-1.1.0.tgz")
 - 模型提供商依赖宿主 `llm` 服务的适配器契约（duck-typed，无类型依赖），DSH 大版本升级后可能需要适配；
 - tokenrs 的 `/api/v1/keys` 列表不返回 key 明文，明文只保存在本机 state.json；换机器需要重新登录账号；
 - 免费额度是按账号 1 亿 tokens/天，不是按 key；插件已按账号去重，不会把多个 key 的用量重复相加。
+- tokenrs 前面的 openresty 网关有自己的超时：带大图/长上下文的请求偶尔会返回 `504 Gateway Time-out`（HTML）。插件会把这类 5xx 当成临时故障，在还没吐出内容前换账号重试一次；如果仍然失败，会把 HTML 换成一句「网关超时/上游不可用」，不会把整段 HTML 甩到界面上。
 
 ## 开发
 
