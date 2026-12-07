@@ -3,3 +3,4 @@ node_modules/
 tmp/
 _state.json
 .DS_Store
+dsh-tokenrs-*.tgz
