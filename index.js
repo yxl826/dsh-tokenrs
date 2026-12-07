@@ -549,6 +549,7 @@ export function apply(ctx, config = {}) {
   // ── 领取（多账号）───────────────────────────────────────────────
   const dropsCache = new Map(); // accountId -> {at, drops}
   const DROPS_TTL = 30000;
+  const ME_TTL = 20000;
 
   async function getDrops(acc, force = false) {
     const hit = dropsCache.get(acc.id);
@@ -635,15 +636,25 @@ export function apply(ctx, config = {}) {
     return results;
   }
 
-  async function accountSnapshot(acc) {
+  // 卡片/预览会连续取快照，/auth/me 没必要每次真打；余额和用户名 20 秒内不会变
+  const meCache = new Map();
+  async function accountMe(acc, force = false) {
+    const hit = meCache.get(acc.id);
+    if (!force && hit && Date.now() - hit.at < ME_TTL) return hit.data;
+    const data = await accountApi(acc, '/api/v1/auth/me');
+    meCache.set(acc.id, { at: Date.now(), data });
+    return data;
+  }
+
+  async function accountSnapshot(acc, force = false) {
     const s = accountState(acc.id);
     const keyInfo = s.apiKey?.key
       ? { ready: true, masked: s.apiKey.masked || maskKey(s.apiKey.key), id: s.apiKey.id }
       : { ready: false, masked: '', id: null };
     try {
       const [me, drops] = await Promise.all([
-        accountApi(acc, '/api/v1/auth/me'),
-        getDrops(acc),
+        accountMe(acc, force),
+        getDrops(acc, force),
       ]);
       const drop = drops[0] || null;
       s.lastError = '';
@@ -681,7 +692,7 @@ export function apply(ctx, config = {}) {
   async function fullSnapshot(opts = {}) {
     const [usage, accounts] = await Promise.all([
       getUsage(Boolean(opts && opts.force)).catch((e) => ({ ok: false, error: String(e?.message || e), keys: [], totals: null, last7: [], last14: [], updatedAt: Date.now() })),
-      Promise.all(cfg.accounts.map((a) => accountSnapshot(a))),
+      Promise.all(cfg.accounts.map((a) => accountSnapshot(a, Boolean(opts && opts.force)))),
     ]);
     const resets = accounts
       .map((a) => Date.parse(a.nextResetAt || ''))
