@@ -142,7 +142,8 @@ window.__ModuleLoader__.load({
       const [provBusy, setProvBusy] = useState(false);
       const [modelData, setModelData] = useState(null);
       const [modelChecked, setModelChecked] = useState(null);
-      const [modelOpen, setModelOpen] = useState(true);
+      // 默认收起：模型目录很长，展开会把下面所有卡片都顶下去
+      const [modelOpen, setModelOpen] = useState(false);
       const [modelBusy, setModelBusy] = useState(false);
 
       const loadModelList = useCallback(async () => {
@@ -296,11 +297,21 @@ window.__ModuleLoader__.load({
         } catch (e) { setErr(String(e?.message || e)); } finally { setBusy(''); }
       };
 
+      // 额度汇总：新快照直接带 quota；旧快照就按账号自己加一遍（每日 quota card 之和）
+      const quotaTotal = Number(snap?.quota?.tokens) || accounts.reduce((s, a) => s + (Number(a.quotaTokens) || 0), 0);
+      const quotaLeft = snap?.quota?.remainingTokens != null
+        ? Number(snap.quota.remainingTokens)
+        : accounts.reduce((s, a) => s + (a.remainingTokens == null ? Math.max(0, (Number(a.quotaTokens) || 0) - (Number(a.todayTokens) || 0)) : Number(a.remainingTokens)), 0);
+
       const metrics = h('div', { style: S.metrics },
         h(Metric, { label: '今日消耗（本机时区）', value: fmtTok(totals?.todayTokens), sub: `${fmtInt(totals?.todayCalls)} 次请求` }),
         h(Metric, { label: `${keys.length} 个 key 累计`, value: fmtTok(totals?.totalTokens), sub: `${fmtInt(totals?.calls)} 次请求` }),
         h(Metric, { label: '近 7 天', value: fmtTok((usage?.last7 || []).reduce((s, p) => s + (p.totalTokens || 0), 0)), sub: '合计 tokens' }),
-        h(Metric, { label: '余额合计', value: `¥${Number(snap?.balance || 0).toFixed(2)}`, sub: `${accounts.length} 个账号` }),
+        h(Metric, {
+          label: '今日剩余额度（全部账号）',
+          value: fmtTok(quotaLeft),
+          sub: `${fmtTok(quotaTotal)} 额度 · ${accounts.length} 个账号`,
+        }),
       );
 
       const chart = series.length ? h('div', { style: S.card },
@@ -409,7 +420,7 @@ window.__ModuleLoader__.load({
             ),
             h('div', { style: S.listSub },
               a.ok
-                ? `今日 ${a.claimedToday}/${a.dailyLimit ?? '—'} · 下次重置 ${fmtDT(a.nextResetAt)}（${resetIn}）· 余额 ¥${Number(a.balance || 0).toFixed(2)}`
+                ? `今日 ${a.claimedToday}/${a.dailyLimit ?? '—'} · 下次重置 ${fmtDT(a.nextResetAt)}（${resetIn}）· 剩余 ${a.remainingTokens == null ? '—' : fmtTok(a.remainingTokens)} / ${fmtTok(a.quotaTokens || 0)}`
                 : `登录/查询失败${a.error ? '：' + a.error : ''}`),
             h('div', { style: S.listSub },
               a.apiKey?.ready

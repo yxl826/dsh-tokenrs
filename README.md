@@ -2,7 +2,7 @@
 
 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（DSH）插件：把 [tokenrs](https://tokenrs.cc.cd) 的用量统计、每日免费额度领取和模型调用接到一起。
 
-- **用量面板**：多账号、多 API key 汇总，按账号展示今日 / 累计 / 剩余免费额度，14 天趋势图；
+- **用量面板**：多账号、多 API key 汇总，按账号展示今日 / 累计 / 今日剩余免费额度，14 天趋势图；额度是免费的，所以不显示金额，只显示还剩多少 tokens；
 - **每日 1 亿 tokens**：每个 tokenrs 账号每天可领 1 亿 tokens 的免费额度，插件定时自动领取，也可以手动点一下；
 - **模型提供商**：在插件里直接填 tokenrs 账号密码，自动创建 / 复用 API key，注册成 DSH 的模型提供商（路由名 `tokenrs-account`），模型会出现在模型选择列表里；额度用尽时自动切到下一个账号；
 - **QQ 内查询**：在 QQ 里发一条命令，直接回一张按账号统计的用量卡片（复用 [surfcore](https://github.com/yxl826/surfcore) 已配置好的 OneBot 连接，不用另外配机器人）。
@@ -66,7 +66,7 @@ plugin_manager install_bundle(target="./dsh-tokenrs-1.1.1.tgz")
 | 检查间隔 | 1 ~ 60 分钟，默认 5 |
 | API Key 列表 | 手动粘贴的 key，可用于只做用量统计 |
 | 账号 | tokenrs 用户名 / 密码登录后自动生成，包含模型 key、额度、领取状态 |
-| 模型列表 | 勾选要暴露给 DSH 的模型；「收起列表」可隐藏长列表 |
+| 模型列表 | 勾选要暴露给 DSH 的模型；默认收起，点「展开列表」才显示长列表 |
 | QQ 内查询用量 | 打开后显示两个子项：查询用量命令、领取额度命令，外加「预览卡片」。需要先安装 **surfcore**，复用它的 OneBot 地址 / token / 主人 QQ |
 
 ## QQ 命令

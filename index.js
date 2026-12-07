@@ -67,6 +67,14 @@ const fmtLocalDT = (value) => {
     }).replace(/\//g, '-');
   } catch { return String(value || '未知'); }
 };
+// 9.2e7 → 9200 万；QQ 纯文本里用，和卡片的口径一致
+const fmtTokQq = (n) => {
+  const v = Number(n) || 0;
+  if (v >= 1e8) return (v / 1e8).toFixed(2) + ' 亿';
+  if (v >= 1e4) return (v / 1e4).toFixed(1) + ' 万';
+  return String(Math.round(v));
+};
+
 const utcDate = () => new Date().toISOString().slice(0, 10);
 const pad2 = (n) => String(n).padStart(2, '0');
 /** 宿主机时区的本地日期（YYYY-MM-DD）。 */
@@ -657,6 +665,10 @@ export function apply(ctx, config = {}) {
         getDrops(acc, force),
       ]);
       const drop = drops[0] || null;
+      // 每日免费额度：把所有 quota_card 加起来（7000 万 + 3000 万 = 1 亿）
+      const quotaTokens = drop
+        ? (drop.rewards || []).filter((r) => r.kind === 'quota_card').reduce((sum, r) => sum + (Number(r.tokens) || 0), 0)
+        : 0;
       s.lastError = '';
       return {
         id: acc.id,
@@ -671,6 +683,9 @@ export function apply(ctx, config = {}) {
         dailyLimit: drop?.dailyLimit ?? null,
         claimable: !!(drop && isDropClaimable(drop)),
         nextResetAt: drop?.nextResetAt || null,
+        quotaTokens,
+        todayTokens: 0,
+        remainingTokens: null,
         gatesPending: drop ? drop.gates.filter((g) => !g.passed).map((g) => g.title || g.kind) : [],
         lastClaim: lastClaimOf(acc),
         lastCheckAt: iso(s.lastCheckAt),
@@ -694,6 +709,17 @@ export function apply(ctx, config = {}) {
       getUsage(Boolean(opts && opts.force)).catch((e) => ({ ok: false, error: String(e?.message || e), keys: [], totals: null, last7: [], last14: [], updatedAt: Date.now() })),
       Promise.all(cfg.accounts.map((a) => accountSnapshot(a, Boolean(opts && opts.force)))),
     ]);
+    // 每日免费额度是「额度 - 今日已用」；今日用量在 usage.byAccount 里按账号名聚合
+    const todayByName = new Map(
+      (Array.isArray(usage?.byAccount) ? usage.byAccount : []).map((x) => [String(x.name || ''), Number(x.todayTokens) || 0]),
+    );
+    for (const a of accounts) {
+      const today = todayByName.get(String(a.username || a.label || '')) || 0;
+      a.todayTokens = today;
+      a.remainingTokens = a.quotaTokens ? Math.max(0, a.quotaTokens - today) : null;
+    }
+    const quotaTotal = accounts.reduce((s, a) => s + (Number(a.quotaTokens) || 0), 0);
+    const remainingTotal = accounts.reduce((s, a) => s + (a.remainingTokens == null ? 0 : Number(a.remainingTokens)), 0);
     const resets = accounts
       .map((a) => Date.parse(a.nextResetAt || ''))
       .filter((n) => Number.isFinite(n) && n > Date.now());
@@ -702,6 +728,7 @@ export function apply(ctx, config = {}) {
       usage,
       accounts,
       balance: accounts.reduce((s, a) => s + (Number(a.balance) || 0), 0),
+      quota: { tokens: quotaTotal, remainingTokens: remainingTotal, claimed: accounts.filter((a) => (a.claimedToday || 0) > 0).length },
       claimableAccountIds: accounts.filter((a) => a.claimable).map((a) => a.id),
       nextResetAt: resets.length ? iso(Math.min(...resets)) : null,
       auto: {
@@ -925,7 +952,7 @@ export function apply(ctx, config = {}) {
             `  累计：${(t?.totalTokens || 0).toLocaleString('en-US')} tokens / ${t?.calls || 0} 次请求 / ¥${(t?.cost || 0).toFixed(3)}`,
             `  今日（本机时区）：${(t?.todayTokens || 0).toLocaleString('en-US')} tokens / ${t?.todayCalls || 0} 次请求`,
             ...(snap.usage?.keys || []).map((k) => `  · ${k.label || k.masked}：今日 ${(k.today?.totalTokens || 0).toLocaleString('en-US')} / 累计 ${(k.total?.totalTokens || 0).toLocaleString('en-US')}${k.ok ? '' : '（拉取失败：' + k.error + '）'}`),
-            `领取（${snap.server.accountCount} 个账号，余额合计 ¥${(snap.balance || 0).toFixed(2)}）`,
+            `每日额度（${snap.server.accountCount} 个账号，今日剩余 ${fmtTokQq(snap.quota?.remainingTokens || 0)} / ${fmtTokQq(snap.quota?.tokens || 0)} tokens）`,
             ...(snap.accounts || []).map((a) => `  · ${a.username || a.label || a.id}：${a.ok ? (a.claimable ? '今天可领取' : `今日 ${a.claimedToday}/${a.dailyLimit ?? '?'} 已领取`) + (a.nextResetAt ? '，下次重置 ' + a.nextResetAt : '') : '登录/查询失败：' + a.error}`),
             `自动领取：${snap.auto.enabled ? '开' : '关'}（每 ${snap.auto.checkEveryMin} 分钟）`,
           ];
