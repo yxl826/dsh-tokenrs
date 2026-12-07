@@ -1,0 +1,11 @@
+# ============================================================================
+# dsh-tokenrs —— tokenrs-connect统计（多 API key）+ 每日 1 亿 tokens 自动领取（多账号）
+# ============================================================================
+# - 用量：/api/v1/usage/* 接受 API key 作为 Bearer，所以在设置页添加多个 key 即可汇总统计。
+# - 领取：/api/v1/rewards/drops 与 claim 只认账号 JWT，所以领取用账号密码登录，可添加多个账号。
+# 账号、key、自动领取开关都可以在「设置 → 插件 → tokenrs-connect」里改，不需要动这个文件。
+# ⚠️ 主行 id 必须与包名一致（dsh-tokenrs）。
+- insert:
+    - id: dsh-tokenrs
+      name: dsh-tokenrs
+      config: {}
