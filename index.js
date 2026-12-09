@@ -112,6 +112,19 @@ function normalizeCmd(value, fallback) {
   return text;
 }
 
+// 领取时刻：'HH:MM'；空字符串表示「不限时」
+function normalizeClaimAt(v) {
+  const t = String(v == null ? '' : v).trim();
+  if (!t) return '';
+  const m = /^(\d{1,2}):(\d{2})(?::(\d{2}))?$/.exec(t);
+  if (!m) return '';
+  const h = Number(m[1]);
+  const mi = Number(m[2]);
+  const se = Number(m[3] || 0);
+  if (h > 23 || mi > 59 || se > 59) return '';
+  return String(h).padStart(2, '0') + ':' + String(mi).padStart(2, '0');
+}
+
 function normalizeConfig(raw) {
   const src = raw && typeof raw === 'object' ? raw : {};
   const cfg = {
@@ -137,6 +150,8 @@ function normalizeConfig(raw) {
       label: String(a?.label || ''),
       username: String(a?.username || '').trim(),
       password: String(a?.password || ''),
+      // 自定义领取时刻（HH:MM，空 = 不限时，跟随全局检查节奏自动领取）
+      claimAt: normalizeClaimAt(a?.claimAt),
     }))
     .filter((a) => a.username && a.password);
   return cfg;
@@ -690,6 +705,8 @@ export function apply(ctx, config = {}) {
         lastClaim: lastClaimOf(acc),
         lastCheckAt: iso(s.lastCheckAt),
         lastError: '',
+        claimAt: acc.claimAt || '',
+        claimWindow: claimWindowInfo(acc),
         apiKey: keyInfo,
       };
     } catch (e) {
@@ -700,6 +717,7 @@ export function apply(ctx, config = {}) {
         error: s.lastError, claimable: false, claimedToday: 0, dailyLimit: null,
         nextResetAt: null, gatesPending: [], lastClaim: lastClaimOf(acc),
         lastCheckAt: iso(s.lastCheckAt), lastError: s.lastError,
+        claimAt: acc.claimAt || '', claimWindow: claimWindowInfo(acc),
       };
     }
   }
@@ -738,7 +756,7 @@ export function apply(ctx, config = {}) {
       server: { now: Date.now(), baseUrl: cfg.baseUrl, keyCount: cfg.apiKeys.length, accountCount: cfg.accounts.length },
       config: {
         apiKeys: cfg.apiKeys.map((k) => ({ id: k.id, label: k.label, masked: maskKey(k.key) })),
-        accounts: cfg.accounts.map((a) => ({ id: a.id, label: a.label, username: a.username })),
+        accounts: cfg.accounts.map((a) => ({ id: a.id, label: a.label, username: a.username, claimAt: a.claimAt || '' })),
         autoClaim: cfg.autoClaim !== false,
         checkEveryMin: cfg.checkEveryMin,
         models: cfg.models,
@@ -874,12 +892,34 @@ export function apply(ctx, config = {}) {
   ctx.effect(() => () => { try { delete globalThis[Symbol.for('dsh-tokenrs.bridge')]; } catch { /* 忽略 */ } });
 
   // ── 定时检查 ────────────────────────────────────────────────────
+  // 每个账号可以配一个 HH:MM 的领取时刻。有时刻的账号只在「到点后、当天还没领到」时出手，
+  // 这样 24 小时有效的额度卡到期时刻会彼此错开，不会所有账号同时失效。
+  function claimWindowInfo(acc) {
+    const at = String(acc?.claimAt || '');
+    if (!at) return { at: '', armed: true, nextAt: null, why: 'unlimited' };
+    const nowD = new Date();
+    const [hh, mm] = at.split(':').map(Number);
+    const target = new Date(nowD.getFullYear(), nowD.getMonth(), nowD.getDate(), hh, mm, 0, 0);
+    const s = accountState(acc.id);
+    const today = localDate();
+    const claimedToday = s.claims.some((c) => c.ok && c.date === today);
+    if (target.getTime() > nowD.getTime()) {
+      return { at, armed: false, nextAt: target.toISOString(), why: claimedToday ? 'already' : 'waiting' };
+    }
+    if (claimedToday) return { at, armed: false, nextAt: null, why: 'already' };
+    return { at, armed: true, nextAt: null, why: 'due' };
+  }
+
   let timer = null;
   let firstTimer = null;
   async function autoCheck(reason = 'timer') {
     if (!cfg.accounts.length) return { ok: false, code: 'no_account', reason: '还没有添加上账号' };
     for (const acc of cfg.accounts) {
       const s = accountState(acc.id);
+      const win = claimWindowInfo(acc);
+      // 未到自定义领取时刻（或今天已经领到）就跳过，连额度接口都不打；
+      // 到点后如果领取失败，armed 会一直为 true，按检查间隔持续重试直到成功
+      if (!win.armed && (win.why === 'waiting' || win.why === 'already')) continue;
       s.lastCheckAt = Date.now();
       try {
         const drops = await getDrops(acc, true);
@@ -898,17 +938,43 @@ export function apply(ctx, config = {}) {
     return { ok: true, claimed: true };
   }
 
-  const startTimers = () => {
+  // 最近一个「自定义领取时刻」还有多久（毫秒）；没有配置的时刻返回 Infinity
+  function msUntilNextClaimAt() {
+    const nowD = new Date();
+    let best = Infinity;
+    for (const acc of cfg.accounts) {
+      const at = String(acc.claimAt || '');
+      if (!at) continue;
+      const parts = at.split(':').map(Number);
+      let t = new Date(nowD.getFullYear(), nowD.getMonth(), nowD.getDate(), parts[0], parts[1] || 0, 0, 0).getTime();
+      if (t <= nowD.getTime()) t += 86400000;
+      const d = t - nowD.getTime();
+      if (d < best) best = d;
+    }
+    return best;
+  }
+
+  // 自己排下一次：到点的账号精确唤醒，其余账号仍按 checkEveryMin 轮询
+  function startTimers() {
     stopTimers();
-    const intervalMs = Math.max(1, cfg.checkEveryMin) * 60000;
-    firstTimer = setTimeout(() => { autoCheck('startup').catch(() => {}); }, 6000);
+    firstTimer = setTimeout(() => {
+      autoCheck('startup').catch(() => {}).finally(() => scheduleNext());
+    }, 6000);
     firstTimer.unref?.();
-    timer = setInterval(() => { autoCheck('interval').catch(() => {}); }, intervalMs);
+  }
+  function scheduleNext() {
+    if (timer) { clearTimeout(timer); timer = null; }
+    const intervalMs = Math.max(1, cfg.checkEveryMin) * 60000;
+    const due = msUntilNextClaimAt();
+    const delay = Math.max(1000, Math.min(intervalMs, Number.isFinite(due) ? due + 2000 : intervalMs));
+    timer = setTimeout(() => {
+      autoCheck('schedule').catch(() => {}).finally(() => scheduleNext());
+    }, delay);
     timer.unref?.();
-  };
+  }
   function stopTimers() {
     if (firstTimer) clearTimeout(firstTimer);
-    if (timer) clearInterval(timer);
+    if (timer) clearTimeout(timer);
     firstTimer = null; timer = null;
   }
   ctx.effect(() => () => stopTimers());
@@ -953,7 +1019,7 @@ export function apply(ctx, config = {}) {
             `  今日（本机时区）：${(t?.todayTokens || 0).toLocaleString('en-US')} tokens / ${t?.todayCalls || 0} 次请求`,
             ...(snap.usage?.keys || []).map((k) => `  · ${k.label || k.masked}：今日 ${(k.today?.totalTokens || 0).toLocaleString('en-US')} / 累计 ${(k.total?.totalTokens || 0).toLocaleString('en-US')}${k.ok ? '' : '（拉取失败：' + k.error + '）'}`),
             `每日额度（${snap.server.accountCount} 个账号，今日剩余 ${fmtTokQq(snap.quota?.remainingTokens || 0)} / ${fmtTokQq(snap.quota?.tokens || 0)} tokens）`,
-            ...(snap.accounts || []).map((a) => `  · ${a.username || a.label || a.id}：${a.ok ? (a.claimable ? '今天可领取' : `今日 ${a.claimedToday}/${a.dailyLimit ?? '?'} 已领取`) + (a.nextResetAt ? '，下次重置 ' + a.nextResetAt : '') : '登录/查询失败：' + a.error}`),
+            ...(snap.accounts || []).map((a) => `  · ${a.username || a.label || a.id}：${a.ok ? (a.claimable ? '今天可领取' : `今日 ${a.claimedToday}/${a.dailyLimit ?? '?'} 已领取`) + (a.nextResetAt ? '，下次重置 ' + a.nextResetAt : '') : '登录/查询失败：' + a.error}${a.claimAt ? '（每日 ' + a.claimAt + ' 领取）' : ''}`),
             `自动领取：${snap.auto.enabled ? '开' : '关'}（每 ${snap.auto.checkEveryMin} 分钟）`,
           ];
           return { ok: true, text: lines.join('\n') };
@@ -1072,14 +1138,31 @@ export function apply(ctx, config = {}) {
               refreshing.delete(id);
               saveConfig();
               saveState();
+              startTimers();
               send(res, 200, { ok: true });
+              return;
+            }
+            if (action === 'claimAt') {
+              const id = String(body?.id || '');
+              const acc = cfg.accounts.find((a) => a.id === id);
+              if (!acc) { send(res, 200, { ok: false, error: '找不到这个账号' }); return; }
+              acc.claimAt = normalizeClaimAt(body?.claimAt);
+              saveConfig();
+              startTimers();
+              send(res, 200, { ok: true, claimAt: acc.claimAt, claimWindow: claimWindowInfo(acc) });
               return;
             }
             const username = String(body?.username || '').trim();
             const password = String(body?.password || '');
             if (!username || !password) { send(res, 200, { ok: false, error: '用户名和密码都要填' }); return; }
             if (cfg.accounts.some((a) => a.username === username)) { send(res, 200, { ok: false, error: '这个账号已经在列表里了' }); return; }
-            const acc = { id: newId(), label: String(body?.label || '').trim(), username, password };
+            const acc = {
+              id: newId(),
+              label: String(body?.label || '').trim(),
+              username,
+              password,
+              claimAt: normalizeClaimAt(body?.claimAt),
+            };
             try {
               await loginAccount(acc);
             } catch (e) {
@@ -1088,6 +1171,7 @@ export function apply(ctx, config = {}) {
             }
             cfg.accounts.push(acc);
             saveConfig();
+            startTimers();
             let apiKey = null;
             let keyError = '';
             try {

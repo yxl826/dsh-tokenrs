@@ -4,6 +4,7 @@
 
 - **用量面板**：多账号、多 API key 汇总，按账号展示今日 / 累计 / 今日剩余免费额度，14 天趋势图；额度是免费的，所以不显示金额，只显示还剩多少 tokens；
 - **每日 1 亿 tokens**：每个 tokenrs 账号每天可领 1 亿 tokens 的免费额度，插件定时自动领取，也可以手动点一下；
+- **按账号自定义领取时刻**：每个账号可以单独设一个领取时间（如 01:00 / 09:30 / 17:00），到点才领。领到的额度卡 24 小时有效，错开领取时刻就能让各账号的卡错开过期，避免所有账号在同一时刻一起失效出现空窗；
 - **模型提供商**：在插件里直接填 tokenrs 账号密码，自动创建 / 复用 API key，注册成 DSH 的模型提供商（路由名 `tokenrs-account`），模型会出现在模型选择列表里；额度用尽时自动切到下一个账号；
 - **QQ 内查询**：在 QQ 里发一条命令，直接回一张按账号统计的用量卡片（复用 [surfcore](https://github.com/yxl826/surfcore) 已配置好的 OneBot 连接，不用另外配机器人）。
 
@@ -39,8 +40,8 @@ dsh plugin install --profile desktop "<绝对路径>/dsh-tokenrs"
 **3. 从 npm / 本地 tarball**
 
 ```bash
-npm pack            # 生成 dsh-tokenrs-1.2.0.tgz
-plugin_manager install_bundle(target="./dsh-tokenrs-1.2.0.tgz")
+npm pack            # 生成 dsh-tokenrs-1.3.0.tgz
+plugin_manager install_bundle(target="./dsh-tokenrs-1.3.0.tgz")
 ```
 
 安装后重启 DSH（或刷新页面），「设置 → 插件」里会多出 **tokenrs 用量** 一节。
@@ -54,6 +55,7 @@ plugin_manager install_bundle(target="./dsh-tokenrs-1.2.0.tgz")
    - API key 明文只存在本机 `~/.dsh/plugins/.data/dsh-tokenrs/state.json`，不会出现在界面或日志里。
 2. 需要纯统计的话，也可以在「API Key 列表」里直接粘贴 `sk-...`（支持多个 key / 多个账号）。
 3. 打开「每日额度 → 自动领取」（默认开启），插件每 5 分钟检查一次，到点自动领取；也可以点「立即检查 / 领取」。
+   每个账号行下面有「每日领取时刻」，填一个时间（如 `09:30`）点保存，这个账号以后只在那之后领取；点「清除（不限时）」恢复成能领就领。多账号建议错开成不同时刻。
 4. 在「模型列表（勾选显示）」里选择要暴露给 DSH 的模型；不勾选的不出现在模型选择器里。
 5. 想用 QQ 查询：先装好 **surfcore** 并把它的 QQ 桥接跑起来（`<surfcore>/config.json` 里的 `snowluma` 段有 `wsUrl` / `httpUrl` / 主人 QQ），然后打开本插件的「QQ 内查询用量」，设置两条命令名（默认 `/tokenrs` 查看用量、`/tokenrsclaim` 领取额度）。只有主人 QQ 发的命令会被响应。
 
@@ -63,6 +65,7 @@ plugin_manager install_bundle(target="./dsh-tokenrs-1.2.0.tgz")
 | --- | --- |
 | tokenrs 地址 | 默认 `https://tokenrs.cc.cd` |
 | 自动领取 | 开启后每 `检查间隔` 分钟检查一次，可领取时自动领取每日额度 |
+| 每日领取时刻 | 每个账号单独设；空 = 不限时（能领就领），设了 HH:MM 则每天到点后才领，用来错开额度卡到期时间 |
 | 检查间隔 | 1 ~ 60 分钟，默认 5 |
 | API Key 列表 | 手动粘贴的 key，可用于只做用量统计 |
 | 账号 | tokenrs 用户名 / 密码登录后自动生成，包含模型 key、额度、领取状态 |
@@ -99,6 +102,7 @@ plugin_manager install_bundle(target="./dsh-tokenrs-1.2.0.tgz")
 | GET | `/dsh-tokenrs/api/state` | 全部状态：用量、账号、领取、配置（30 秒缓存） |
 | POST | `/dsh-tokenrs/api/config` | 保存配置（apiKeys / accounts / autoClaim / checkEveryMin / models / qq） |
 | POST | `/dsh-tokenrs/api/check` | 立即检查并领取 |
+| POST | `/dsh-tokenrs/api/accounts` | 账号增删；`action: "claimAt"` + `id` + `claimAt: "HH:MM"` 设置该账号的每日领取时刻（空串 = 不限时） |
 | POST | `/dsh-tokenrs/api/accounts` | 登录添加账号 |
 | POST | `/dsh-tokenrs/api/accounts/remove` | 删除账号 |
 | GET | `/dsh-tokenrs/api/models` | 模型目录（含上下文 / 模态） |

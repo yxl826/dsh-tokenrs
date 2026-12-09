@@ -31,6 +31,7 @@ window.__ModuleLoader__.load({
       input: { width: '100%', boxSizing: 'border-box', padding: '8px 11px', borderRadius: 8, border: '1px solid ' + BORDER, background: 'transparent', color: FONT, fontSize: 13, outline: 'none', fontFamily: 'inherit' },
       formRow: { display: 'grid', gridTemplateColumns: '1fr 1.6fr auto', gap: 10, alignItems: 'end' },
       formRow2: { display: 'grid', gridTemplateColumns: '1fr 1fr 1fr auto', gap: 10, alignItems: 'end' },
+      timeInput: { width: 96, boxSizing: 'border-box', padding: '4px 7px', borderRadius: 7, border: '1px solid ' + BORDER, background: 'transparent', color: FONT, fontSize: 12, fontFamily: 'inherit' },
       btn: { padding: '8px 16px', borderRadius: 8, border: 'none', background: BRAND, color: '#fff', fontSize: 13, fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit', whiteSpace: 'nowrap' },
       btnSmall: { padding: '5px 12px', borderRadius: 7, border: 'none', background: BRAND, color: '#fff', fontSize: 12, fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit', whiteSpace: 'nowrap' },
       ghost: { padding: '7px 13px', borderRadius: 8, border: '1px solid ' + BORDER, background: 'transparent', color: SUB, fontSize: 12.5, cursor: 'pointer', fontFamily: 'inherit' },
@@ -78,6 +79,17 @@ window.__ModuleLoader__.load({
       return `${pad2(Math.floor(s / 3600))}:${pad2(Math.floor((s % 3600) / 60))}:${pad2(s % 60)}`;
     }
 
+    // 把后端给的 claimWindow 描述成人话
+    function claimWindowText(a) {
+      const w = a.claimWindow;
+      if (!a.claimAt) return '能领就领';
+      if (!w) return '';
+      if (w.why === 'already') return '今天已领取 · 明天 ' + a.claimAt;
+      if (w.why === 'waiting') return w.nextAt ? '等待 ' + fmtDT(w.nextAt) + '（' + fmtCountdown(Date.parse(w.nextAt) - Date.now()) + ' 后）' : '等待到点';
+      if (w.why === 'due') return '已到点，准备领取';
+      return '';
+    }
+
     function Metric(props) {
       return h('div', { style: S.metric },
         h('div', { style: S.metricLabel }, props.label),
@@ -94,8 +106,9 @@ window.__ModuleLoader__.load({
       const [busy, setBusy] = useState('');
       const [now, setNow] = useState(Date.now());
       const [keyForm, setKeyForm] = useState({ label: '', key: '' });
-      const [accForm, setAccForm] = useState({ label: '', username: '', password: '' });
+      const [accForm, setAccForm] = useState({ label: '', username: '', password: '', claimAt: '' });
       const [pendingRemove, setPendingRemove] = useState('');
+      const [claimDraft, setClaimDraft] = useState({});
       const pollRef = useRef(null);
 
       const load = useCallback(async () => {
@@ -252,8 +265,8 @@ window.__ModuleLoader__.load({
       const onAddAccount = async () => {
         setBusy('addacc'); setErr(''); setNotice('');
         try {
-          const data = await post('/accounts', { action: 'add', label: accForm.label, username: accForm.username, password: accForm.password });
-          if (data.ok) { setNotice('账号已添加并登录成功'); setAccForm({ label: '', username: '', password: '' }); }
+          const data = await post('/accounts', { action: 'add', label: accForm.label, username: accForm.username, password: accForm.password, claimAt: accForm.claimAt || '' });
+          if (data.ok) { setNotice('账号已添加并登录成功'); setAccForm({ label: '', username: '', password: '', claimAt: '' }); }
           else setErr(String(data.error || '添加失败'));
           await load();
         } catch (e) { setErr(String(e?.message || e)); } finally { setBusy(''); }
@@ -266,6 +279,17 @@ window.__ModuleLoader__.load({
           const data = await post('/accounts', { action: 'remove', id });
           if (!data.ok) setErr(String(data.error || '删除失败'));
           else setNotice('账号已移除');
+          await load();
+        } catch (e) { setErr(String(e?.message || e)); } finally { setBusy(''); }
+      };
+
+      const onSetClaimAt = async (id, value) => {
+        setBusy('claimat:' + id); setErr(''); setNotice('');
+        try {
+          const data = await post('/accounts', { action: 'claimAt', id, claimAt: value });
+          if (!data.ok) setErr(String(data.error || '保存失败'));
+          else setNotice(data.claimAt ? `已设为每天 ${data.claimAt} 自动领取` : '已改为不限时（能领就领）');
+          setClaimDraft((d) => { const n = { ...d }; delete n[id]; return n; });
           await load();
         } catch (e) { setErr(String(e?.message || e)); } finally { setBusy(''); }
       };
@@ -428,6 +452,26 @@ window.__ModuleLoader__.load({
                 : '模型 key：未创建（第一次用到模型或重新保存账号时自动创建）'),
             a.lastClaim ? h('div', { style: S.listSub },
               `上次领取：${a.lastClaim.ok ? '成功' : '失败' + (a.lastClaim.reason ? '（' + a.lastClaim.reason + '）' : '')} · ${fmtDT(a.lastClaim.time)}`) : null,
+            h('div', { style: { ...S.row, marginTop: 7 } },
+              h('span', { style: S.numLabel }, '每日领取时刻'),
+              h('input', {
+                style: S.timeInput,
+                type: 'time',
+                value: claimDraft[a.id] !== undefined ? claimDraft[a.id] : (a.claimAt || ''),
+                onChange: (e) => setClaimDraft((d) => ({ ...d, [a.id]: e.target.value })),
+              }),
+              h('button', {
+                style: S.ghostSmall,
+                disabled: busy === 'claimat:' + a.id,
+                onClick: () => onSetClaimAt(a.id, claimDraft[a.id] !== undefined ? claimDraft[a.id] : (a.claimAt || '')),
+              }, busy === 'claimat:' + a.id ? '保存中…' : '保存'),
+              a.claimAt ? h('button', {
+                style: S.ghostSmall,
+                disabled: busy === 'claimat:' + a.id,
+                onClick: () => onSetClaimAt(a.id, ''),
+              }, '清除（不限时）') : null,
+              h('span', { style: S.numLabel }, claimWindowText(a)),
+            ),
           ),
           h('button', { style: S.btnSmall, disabled: !!busy, onClick: () => onClaim(a.id) },
             busy === a.id ? '领取中…' : '领取'),
@@ -483,7 +527,7 @@ window.__ModuleLoader__.load({
             ),
             accounts.length ? h('div', { style: { marginTop: 14 } }, accountRows)
               : h('div', { style: { ...S.desc, marginTop: 10 } }, '还没有添加账号。'),
-            h('div', { style: { ...S.formRow2, marginTop: 16, paddingTop: 14, borderTop: '1px solid ' + BORDER } },
+            h('div', { style: { ...S.formRow2, gridTemplateColumns: '1fr 1.2fr 1.2fr .7fr auto', marginTop: 16, paddingTop: 14, borderTop: '1px solid ' + BORDER } },
               h('div', null, h('label', { style: S.label }, '备注名（可选）'), h('input', {
                 style: S.input, value: accForm.label, placeholder: '例如 主号',
                 onChange: (e) => setAccForm({ ...accForm, label: e.target.value }),
@@ -496,6 +540,10 @@ window.__ModuleLoader__.load({
                 style: S.input, type: 'password', value: accForm.password, placeholder: 'tokenrs 密码',
                 onChange: (e) => setAccForm({ ...accForm, password: e.target.value }),
                 onKeyDown: (e) => { if (e.key === 'Enter') onAddAccount(); },
+              })),
+              h('div', null, h('label', { style: S.label }, '领取时刻（可选）'), h('input', {
+                style: S.input, type: 'time', value: accForm.claimAt || '',
+                onChange: (e) => setAccForm({ ...accForm, claimAt: e.target.value }),
               })),
               h('button', { style: S.btn, disabled: busy === 'addacc', onClick: onAddAccount }, busy === 'addacc' ? '登录中…' : '添加账号'),
             ),
