@@ -135,6 +135,12 @@ function normalizeConfig(raw) {
     accounts: Array.isArray(src.accounts) ? src.accounts : [],
     // null = 全部显示；数组 = 只显示勾选的模型 id
     models: Array.isArray(src.models) ? src.models.map((m) => String(m || '')).filter(Boolean) : null,
+    // 卡片悬浮框样式（毛玻璃）
+    background: String(src.background || '').trim(),
+    theme: ['dark', 'light'].includes(src.theme) ? src.theme : 'light',
+    cardOpacity: Number.isFinite(Number(src.cardOpacity)) ? Math.min(1, Math.max(0, Number(src.cardOpacity))) : 0.55,
+    cardBlur: Number.isFinite(Number(src.cardBlur)) ? Math.min(24, Math.max(0, Math.round(Number(src.cardBlur)))) : 6,
+    accentColor: String(src.accentColor || '').trim(),
     qq: {
       enabled: src?.qq?.enabled === true,
       cmdUsage: normalizeCmd(src?.qq?.cmdUsage, 'tokenrs'),
@@ -828,6 +834,13 @@ export function apply(ctx, config = {}) {
         checkEveryMin: cfg.checkEveryMin,
       },
       server: { now: Date.now(), baseUrl: cfg.baseUrl, keyCount: cfg.apiKeys.length, accountCount: cfg.accounts.length },
+      style: {
+        background: cfg.background || '',
+        theme: cfg.theme || 'light',
+        opacity: Number(cfg.cardOpacity ?? 0.55),
+        blur: Number(cfg.cardBlur ?? 6),
+        accent: cfg.accentColor || '',
+      },
       config: {
         apiKeys: cfg.apiKeys.map((k) => ({ id: k.id, label: k.label, masked: maskKey(k.key) })),
         accounts: cfg.accounts.map((a) => ({ id: a.id, label: a.label, username: a.username, claimAt: a.claimAt || '' })),
@@ -1131,6 +1144,31 @@ export function apply(ctx, config = {}) {
       req.on('end', () => resolve(data));
       req.on('error', () => resolve(''));
     });
+    // 二进制 body（背景图上传，上限 16MB）
+    const readBodyBuffer = (req, limit = 16 * 1024 * 1024) => new Promise((resolve) => {
+      const chunks = [];
+      let size = 0;
+      let over = false;
+      req.on('data', (c) => {
+        if (over) return;
+        size += c.length;
+        if (size > limit) { over = true; try { req.destroy(); } catch { /* 忽略 */ } return; }
+        chunks.push(c);
+      });
+      req.on('end', () => resolve(over ? null : Buffer.concat(chunks)));
+      req.on('error', () => resolve(null));
+    });
+    // 按文件头判断图片类型（PNG/JPG/WebP/GIF/BMP）
+    const sniffImage = (buf) => {
+      if (!buf || buf.length < 12) return null;
+      const b = buf;
+      if (b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) return { ext: 'png' };
+      if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return { ext: 'jpg' };
+      if (b.slice(0, 4).toString('ascii') === 'RIFF' && b.slice(8, 12).toString('ascii') === 'WEBP') return { ext: 'webp' };
+      if (b.slice(0, 3).toString('ascii') === 'GIF') return { ext: 'gif' };
+      if (b[0] === 0x42 && b[1] === 0x4d) return { ext: 'bmp' };
+      return null;
+    };
     const send = (res, code, body) => {
       try {
         res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
@@ -1300,6 +1338,18 @@ export function apply(ctx, config = {}) {
               if (body.qq.cmdClaim !== undefined) cfg.qq.cmdClaim = normalizeCmd(body.qq.cmdClaim, 'tokenrsclaim');
               if (body.qq.cmdUsage !== undefined && cfg.qq.cmdUsage === cfg.qq.cmdClaim) cfg.qq.cmdClaim = 'tokenrsclaim';
             }
+            // 卡片悬浮框样式
+            if (typeof body.background === 'string') cfg.background = body.background.trim();
+            if (['dark', 'light'].includes(body.theme)) cfg.theme = body.theme;
+            if (body.cardOpacity !== undefined) {
+              const o = Number(body.cardOpacity);
+              if (Number.isFinite(o)) cfg.cardOpacity = Math.min(1, Math.max(0, o));
+            }
+            if (body.cardBlur !== undefined) {
+              const b = Number(body.cardBlur);
+              if (Number.isFinite(b)) cfg.cardBlur = Math.min(24, Math.max(0, Math.round(b)));
+            }
+            if (typeof body.accentColor === 'string') cfg.accentColor = body.accentColor.trim();
             saveConfig();
             refreshQq();
             startTimers();
@@ -1307,6 +1357,64 @@ export function apply(ctx, config = {}) {
             dropsCache.clear();
             const snap = await fullSnapshot();
             send(res, 200, { ok: true, snapshot: snap });
+            return;
+          }
+
+          // 背景图上传：二进制 body，存到插件数据目录，配置记绝对路径
+          if (pathname === `${API}/background` && req.method === 'POST') {
+            try {
+              const buf = await readBodyBuffer(req);
+              if (!buf || !buf.length) { send(res, 400, { ok: false, error: '空文件' }); return; }
+              if (buf.length > 16 * 1024 * 1024) { send(res, 413, { ok: false, error: '图片不能超过 16MB' }); return; }
+              const kind = sniffImage(buf);
+              if (!kind) { send(res, 400, { ok: false, error: '不是有效图片（支持 PNG/JPG/WebP/GIF/BMP）' }); return; }
+              const dir = path.join(DATA_DIR, 'assets');
+              fs.mkdirSync(dir, { recursive: true });
+              const file = path.join(dir, 'background.' + kind.ext);
+              fs.writeFileSync(file, buf);
+              for (const e of ['png', 'jpg', 'webp', 'gif', 'bmp']) {
+                const old = path.join(dir, 'background.' + e);
+                if (old !== file && fs.existsSync(old)) { try { fs.unlinkSync(old); } catch { /* 忽略 */ } }
+              }
+              cfg.background = file;
+              saveConfig();
+              send(res, 200, { ok: true, background: file, bytes: buf.length, config: { background: cfg.background, theme: cfg.theme, cardOpacity: cfg.cardOpacity, cardBlur: cfg.cardBlur, accentColor: cfg.accentColor } });
+            } catch (e) {
+              send(res, 500, { ok: false, error: String(e?.message || e) });
+            }
+            return;
+          }
+          if (pathname === `${API}/background` && req.method === 'DELETE') {
+            const dir = path.join(DATA_DIR, 'assets');
+            for (const e of ['png', 'jpg', 'webp', 'gif', 'bmp']) {
+              const old = path.join(dir, 'background.' + e);
+              if (fs.existsSync(old)) { try { fs.unlinkSync(old); } catch { /* 忽略 */ } }
+            }
+            cfg.background = '';
+            saveConfig();
+            send(res, 200, { ok: true, config: { background: '', theme: cfg.theme, cardOpacity: cfg.cardOpacity, cardBlur: cfg.cardBlur, accentColor: cfg.accentColor } });
+            return;
+          }
+          // 预览卡片：可用 POST body 临时覆盖样式（不落盘，渲染后恢复）
+          if (pathname === `${API}/qq/preview` && req.method === 'POST') {
+            let override = {};
+            try { override = JSON.parse(await readBody(req)) || {}; } catch { /* 忽略 */ }
+            const savedStyle = { background: cfg.background, theme: cfg.theme, cardOpacity: cfg.cardOpacity, cardBlur: cfg.cardBlur, accentColor: cfg.accentColor };
+            if (override.theme && ['dark', 'light'].includes(override.theme)) cfg.theme = override.theme;
+            if (override.cardOpacity !== undefined && Number.isFinite(Number(override.cardOpacity))) cfg.cardOpacity = Math.min(1, Math.max(0, Number(override.cardOpacity)));
+            if (override.cardBlur !== undefined && Number.isFinite(Number(override.cardBlur))) cfg.cardBlur = Math.min(24, Math.max(0, Number(override.cardBlur)));
+            if (typeof override.background === 'string') cfg.background = override.background.trim();
+            if (typeof override.accentColor === 'string') cfg.accentColor = override.accentColor.trim();
+            let result;
+            try {
+              const snap = await fullSnapshot({ force: true }).catch(() => null);
+              const model = cardModel(snap);
+              const b64 = await renderImage(model).catch(() => null);
+              result = { ok: Boolean(b64), model, text: renderText(model), image: b64 || null };
+            } finally {
+              Object.assign(cfg, savedStyle);
+            }
+            send(res, 200, result);
             return;
           }
 

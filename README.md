@@ -6,7 +6,7 @@
 - **每日免费额度**：每个 tokenrs 账号每天可领 DeepSeek-V4.1-flash 的免费额度（tokenrs 当前发放 1 亿+ tokens，以实际领取为准），插件定时自动领取，也可以手动点一下；「今日剩余」只算这个模型的额度卡，不混入 agnes 等其它模型的卡；
 - **按账号自定义领取时刻**：每个账号可以单独设一个领取时间（如 01:00 / 09:30 / 17:00），到点才领。领到的额度卡 24 小时有效，错开领取时刻就能让各账号的卡错开过期，避免所有账号在同一时刻一起失效出现空窗；
 - **模型提供商**：在插件里直接填 tokenrs 账号密码，自动创建 / 复用 API key，注册成 DSH 的模型提供商（路由名 `tokenrs-account`），模型会出现在模型选择列表里；额度用尽时自动切到下一个账号；
-- **QQ 内查询**：在 QQ 里发一条命令，直接回一张按账号统计的用量卡片（复用 [surfcore](https://github.com/yxl826/surfcore) 已配置好的 OneBot 连接，不用另外配机器人）。
+- **QQ 内查询**：在 QQ 里发一条命令，直接回一张按账号统计的用量卡片（复用 [surfcore](https://github.com/yxl826/surfcore) 已配置好的 OneBot 连接，不用另外配机器人）。卡片是自定义背景图 + 毛玻璃悬浮框（和 surfcore-usage 同款），支持浅色 / 深色主题、上传自己的背景图、调不透明度和模糊度、改强调色，设置页里有「预览卡片」实时看出图效果。
 
 插件不修改 DSH 自带的任何功能，只用公开的插件 API（`webServer`、`tools`、`llm`、`credentials` 等）把自身能力挂上去。
 
@@ -40,8 +40,8 @@ dsh plugin install --profile desktop "<绝对路径>/dsh-tokenrs"
 **3. 从 npm / 本地 tarball**
 
 ```bash
-npm pack            # 生成 dsh-tokenrs-1.3.4.tgz
-plugin_manager install_bundle(target="./dsh-tokenrs-1.3.4.tgz")
+npm pack            # 生成 dsh-tokenrs-1.3.5.tgz
+plugin_manager install_bundle(target="./dsh-tokenrs-1.3.5.tgz")
 ```
 
 安装后重启 DSH（或刷新页面），「设置 → 插件」里会多出 **tokenrs 用量** 一节。

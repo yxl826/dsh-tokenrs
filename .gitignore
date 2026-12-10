@@ -1,4 +1,7 @@
 dsh-tokenrs-*.tgz
 __pycache__/
+lib/__pycache__/
 _card.png
 _*.json
+*.pyc
+tmp/

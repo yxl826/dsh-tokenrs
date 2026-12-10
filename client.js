@@ -55,6 +55,12 @@ window.__ModuleLoader__.load({
       err: { fontSize: 12.5, color: ERR, lineHeight: 1.6, marginTop: 8 },
       okMsg: { fontSize: 12.5, color: OK, lineHeight: 1.6, marginTop: 8 },
       track: { height: 8, borderRadius: 999, background: SURFACE2, overflow: 'hidden', margin: '10px 0 6px' },
+      // 悬浮框样式（毛玻璃）
+      rangeRow: { display: 'flex', alignItems: 'center', gap: 12, marginBottom: 12 },
+      rangeLabel: { fontSize: 12.5, color: FONT, minWidth: 76 },
+      range: { flex: 1, accentColor: BRAND, cursor: 'pointer' },
+      rangeVal: { fontSize: 12, color: SUB, minWidth: 52, textAlign: 'right' },
+      select: { padding: '7px 10px', borderRadius: 8, border: '1px solid ' + BORDER, background: 'transparent', color: FONT, fontSize: 13, fontFamily: 'inherit' },
     };
 
     const pad2 = (n) => String(n).padStart(2, '0');
@@ -209,6 +215,68 @@ window.__ModuleLoader__.load({
         } catch (e) { setErr(String(e?.message || e)); } finally { setProvBusy(false); }
       };
 
+      // ── 悬浮框样式（自定义背景图 + 毛玻璃，与 surfcore-usage 一致）──
+      const styleCfg = snap?.style || {};
+      const [styleForm, setStyleForm] = useState(null);
+      useEffect(() => {
+        if (styleForm || !snap) return;
+        setStyleForm({
+          theme: styleCfg.theme || 'light',
+          background: styleCfg.background || '',
+          cardOpacity: Number.isFinite(Number(styleCfg.opacity)) ? Number(styleCfg.opacity) : 0.55,
+          cardBlur: Number.isFinite(Number(styleCfg.blur)) ? Number(styleCfg.blur) : 6,
+          accentColor: styleCfg.accent || '',
+        });
+      }, [snap, styleForm, styleCfg.theme, styleCfg.background, styleCfg.opacity, styleCfg.blur, styleCfg.accent]);
+      const formStyle = styleForm || {
+        theme: 'light', background: '', cardOpacity: 0.55, cardBlur: 6, accentColor: '',
+      };
+      const setStyle = (patch) => { setStyleForm({ ...formStyle, ...patch }); setNotice(''); };
+      const onSaveStyle = async () => {
+        setBusy('style'); setErr(''); setNotice('');
+        try {
+          const data = await post('/config', {
+            theme: formStyle.theme,
+            cardOpacity: Number(formStyle.cardOpacity),
+            cardBlur: Number(formStyle.cardBlur),
+            accentColor: formStyle.accentColor,
+          });
+          if (!data.ok) setErr(String(data.error || '保存失败'));
+          else { setNotice('卡片样式已保存，立即生效'); await load(); }
+        } catch (e) { setErr(String(e?.message || e)); } finally { setBusy(''); }
+      };
+      const onPickBackground = async (ev) => {
+        const file = ev?.target?.files?.[0];
+        if (!file) return;
+        if (file.size > 16 * 1024 * 1024) { setErr('图片不能超过 16MB'); return; }
+        setBusy('bg'); setErr(''); setNotice('正在上传背景图…');
+        try {
+          const buf = await file.arrayBuffer();
+          const res = await fetch(API + '/background', {
+            method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: buf,
+          });
+          const data = await res.json();
+          if (data.ok) {
+            setStyleForm({ ...formStyle, background: data.background || '' });
+            setNotice('背景图已上传（点「预览卡片」看效果）');
+          } else setErr('上传失败：' + String(data.error || res.status));
+        } catch (e) { setErr(String(e?.message || e)); } finally {
+          setBusy('');
+          if (ev?.target) { try { ev.target.value = ''; } catch { /* 忽略 */ } }
+        }
+      };
+      const onRemoveBackground = async () => {
+        setBusy('bg'); setErr(''); setNotice('');
+        try {
+          const res = await fetch(API + '/background', { method: 'DELETE' });
+          const data = await res.json();
+          if (data.ok) {
+            setStyleForm({ ...formStyle, background: '' });
+            setNotice('已清除背景图');
+          } else setErr('清除失败：' + String(data.error || res.status));
+        } catch (e) { setErr(String(e?.message || e)); } finally { setBusy(''); }
+      };
+
       // ── QQ 内查询（复用 surfcore 的 OneBot 连接）──
       const qq = snap?.qq || {};
       const [qqForm, setQqForm] = useState(null);
@@ -245,7 +313,14 @@ window.__ModuleLoader__.load({
       const onPreviewCard = async () => {
         setCardBusy(true); setErr(''); setNotice('');
         try {
-          const res = await fetch(API + '/qq/preview?t=' + Date.now(), { headers: { Accept: 'application/json' } });
+          const res = await fetch(API + '/qq/preview', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              background: formStyle.background, theme: formStyle.theme,
+              cardOpacity: Number(formStyle.cardOpacity), cardBlur: Number(formStyle.cardBlur),
+              accentColor: formStyle.accentColor,
+            }),
+          });
           const data = await res.json();
           if (data && data.image) setCardImg('data:image/png;base64,' + data.image);
           else if (data && data.text) setNotice('出图失败，已回退文本：' + String(data.text).split('\n')[0]);
@@ -564,6 +639,67 @@ window.__ModuleLoader__.load({
               h('button', { style: S.btn, disabled: busy === 'addacc', onClick: onAddAccount }, busy === 'addacc' ? '登录中…' : '添加账号'),
             ),
             h('div', { style: S.desc }, '账号密码只保存在本机 ~/.dsh/plugins/.data/dsh-tokenrs/config.json，用于换取 access_token（15 分钟自动续期）。'),
+          ),
+
+          h('div', { style: S.sectionTitle }, '卡片样式 · 毛玻璃'),
+          h('div', { style: S.card },
+            h('div', { style: S.between },
+              h('div', null,
+                h('div', { style: S.cardTitle }, 'QQ 用量卡片外观'),
+                h('div', { style: S.desc }, '自定义背景图 + 毛玻璃模糊，浅/深主题都可读。改完点「预览卡片」看效果，满意后点「保存样式」。'),
+              ),
+              h('button', { style: S.btnSmall, disabled: busy === 'style', onClick: onSaveStyle },
+                busy === 'style' ? '保存中…' : '保存样式'),
+            ),
+            h('div', { style: { ...S.row, marginTop: 12 } },
+              h('div', { style: { flex: '1 1 200px' } },
+                h('label', { style: S.label }, '主题'),
+                h('select', { style: S.select, value: formStyle.theme, onChange: (e) => setStyle({ theme: e.target.value }) },
+                  h('option', { value: 'light' }, '浅色毛玻璃（默认，深色字）'),
+                  h('option', { value: 'dark' }, '深色毛玻璃（夜间用）'))),
+            ),
+            h('div', { style: { ...S.row, marginTop: 12 } },
+              h('div', { style: { flex: '1 1 260px' } },
+                h('label', { style: S.label }, '背景图'),
+                h('input', {
+                  type: 'file', accept: 'image/*', style: { ...S.input, padding: '6px', fontSize: 12 },
+                  disabled: busy === 'bg', onChange: onPickBackground,
+                }),
+                h('div', { style: S.desc }, formStyle.background
+                  ? '当前：' + formStyle.background
+                  : '上传一张图铺满并模糊作为毛玻璃底（PNG/JPG/WebP/GIF/BMP，≤16MB）。不传则用内置默认壁纸。'),
+                formStyle.background
+                  ? h('button', { style: S.ghostSmall, disabled: busy === 'bg', onClick: onRemoveBackground }, '清除背景图')
+                  : null,
+              ),
+            ),
+            h('div', { style: { ...S.rangeRow, marginTop: 12 } },
+              h('span', { style: S.rangeLabel }, '不透明度'),
+              h('input', {
+                type: 'range', min: '0.2', max: '1', step: '0.02', style: S.range,
+                value: Number(formStyle.cardOpacity), onChange: (e) => setStyle({ cardOpacity: Number(e.target.value) }),
+              }),
+              h('span', { style: S.rangeVal }, Math.round(Number(formStyle.cardOpacity) * 100) + '%')),
+            h('div', { style: S.rangeRow },
+              h('span', { style: S.rangeLabel }, '毛玻璃模糊'),
+              h('input', {
+                type: 'range', min: '0', max: '24', step: '1', style: S.range,
+                value: Number(formStyle.cardBlur), onChange: (e) => setStyle({ cardBlur: Number(e.target.value) }),
+              }),
+              h('span', { style: S.rangeVal }, Number(formStyle.cardBlur) + ' px')),
+            h('div', { style: { ...S.row, marginTop: 6 } },
+              h('div', null,
+                h('label', { style: S.label }, '强调色（留空用主题默认）'),
+                h('input', {
+                  type: 'color', style: { ...S.select, width: 76, height: 36, padding: '3px 5px' },
+                  value: formStyle.accentColor || '#6c5ce7',
+                  onChange: (e) => setStyle({ accentColor: e.target.value }),
+                }),
+                formStyle.accentColor
+                  ? h('button', { style: S.ghostSmall, onClick: () => setStyle({ accentColor: '' }) }, '用默认')
+                  : null,
+              ),
+            ),
           ),
 
           h('div', { style: S.sectionTitle }, 'QQ 内查询'),
