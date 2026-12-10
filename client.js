@@ -66,6 +66,16 @@ window.__ModuleLoader__.load({
       if (v >= 1e4) return (v / 1e4).toFixed(1) + ' 万';
       return fmtInt(v);
     }
+    // 同一行里的「剩余 / 总额度」用同一个单位，避免出现「98.5M / 1.20 亿」这种两边单位不一致
+    function fmtTokPair(a, b) {
+      const x = Number(a) || 0;
+      const y = Number(b) || 0;
+      const m = Math.max(x, y);
+      if (m >= 1e8) return [(x / 1e8).toFixed(2) + ' 亿', (y / 1e8).toFixed(2) + ' 亿'];
+      if (m >= 1e6) return [(x / 1e6).toFixed(1) + 'M', (y / 1e6).toFixed(1) + 'M'];
+      if (m >= 1e4) return [(x / 1e4).toFixed(1) + ' 万', (y / 1e4).toFixed(1) + ' 万'];
+      return [fmtInt(x), fmtInt(y)];
+    }
     function fmtDT(value) {
       if (!value) return '—';
       const d = new Date(value);
@@ -157,6 +167,8 @@ window.__ModuleLoader__.load({
       const [modelChecked, setModelChecked] = useState(null);
       // 默认收起：模型目录很长，展开会把下面所有卡片都顶下去
       const [modelOpen, setModelOpen] = useState(false);
+      // 账号列表可收起（默认展开，避免隐藏领取入口）
+      const [accountsOpen, setAccountsOpen] = useState(true);
       const [modelBusy, setModelBusy] = useState(false);
 
       const loadModelList = useCallback(async () => {
@@ -436,6 +448,7 @@ window.__ModuleLoader__.load({
               ? h('span', { style: { ...S.chip, color: SUB } }, '今日已领取')
               : h('span', { style: { ...S.chip, color: WARN, borderColor: WARN } }, '暂不可领');
         const resetIn = a.nextResetAt ? fmtCountdown(Date.parse(a.nextResetAt) - now) : '—';
+        const [remainTxt, quotaTxt] = fmtTokPair(a.remainingTokens, a.quotaTokens || 0);
         return h('div', { key: a.id, style: { ...S.listRow, alignItems: 'flex-start', flexWrap: 'wrap' } },
           h('div', { style: S.listMain },
             h('div', { style: S.listName }, a.username || a.label, chip,
@@ -444,7 +457,7 @@ window.__ModuleLoader__.load({
             ),
             h('div', { style: S.listSub },
               a.ok
-                ? `今日 ${a.claimedToday}/${a.dailyLimit ?? '—'} · 下次重置 ${fmtDT(a.nextResetAt)}（${resetIn}）· 剩余 ${a.remainingTokens == null ? '—' : fmtTok(a.remainingTokens)} / ${fmtTok(a.quotaTokens || 0)}`
+                ? `今日 ${a.claimedToday}/${a.dailyLimit ?? '—'} · 下次重置 ${fmtDT(a.nextResetAt)}（${resetIn}）· 剩余 ${a.remainingTokens == null ? '—' : remainTxt} / ${quotaTxt}`
                 : `登录/查询失败${a.error ? '：' + a.error : ''}`),
             h('div', { style: S.listSub },
               a.apiKey?.ready
@@ -523,9 +536,12 @@ window.__ModuleLoader__.load({
                 h('button', { style: autoOn ? S.ghostOn : S.ghost, disabled: !!busy, onClick: onToggleAuto }, autoOn ? '自动领取：开' : '自动领取：关'),
                 h('button', { style: S.btnSmall, disabled: !!busy, onClick: () => onClaim() },
                   busy === 'all' ? '领取中…' : `全部领取${claimableIds.length ? '（' + claimableIds.length + '）' : ''}`),
+                h('button', { style: S.ghostSmall, onClick: () => setAccountsOpen((v) => !v) },
+                  accountsOpen ? '收起账号' : `展开账号（${accounts.length}）`),
               ),
             ),
-            accounts.length ? h('div', { style: { marginTop: 14 } }, accountRows)
+            accounts.length
+              ? (accountsOpen ? h('div', { style: { marginTop: 14 } }, accountRows) : null)
               : h('div', { style: { ...S.desc, marginTop: 10 } }, '还没有添加账号。'),
             h('div', { style: { ...S.formRow2, gridTemplateColumns: '1fr 1.2fr 1.2fr .7fr auto', marginTop: 16, paddingTop: 14, borderTop: '1px solid ' + BORDER } },
               h('div', null, h('label', { style: S.label }, '备注名（可选）'), h('input', {
@@ -592,6 +608,13 @@ window.__ModuleLoader__.load({
 
           notice ? h('div', { style: S.okMsg }, notice) : null,
           err ? h('div', { style: S.err }, err) : null,
+          // 底部持久展示所有账号的自动领取时刻（有几个号就显示几个，不再只显示刚设置的那一个）
+          accounts.length ? h('div', { style: { ...S.card, marginTop: 16 } },
+            h('div', { style: S.cardTitle }, '自动领取时刻 · 全部账号'),
+            accounts.map((a) => h('div', { key: a.id, style: { ...S.listSub, marginTop: 5 } },
+              `${a.username || a.label || '账号'}：${a.claimAt ? '已设为每天 ' + a.claimAt + ' 自动领取' : '不限时（能领就领）'}`,
+            )),
+          ) : null,
           h('div', { style: { fontSize: 12, color: SUB, marginTop: 18, paddingTop: 12, borderTop: '1px solid ' + BORDER } },
             `用量更新于 ${fmtDT(usage?.updatedAt)} · 数据目录 ~/.dsh/plugins/.data/dsh-tokenrs`,
           ),

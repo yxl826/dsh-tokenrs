@@ -1,6 +1,6 @@
 {
   "name": "dsh-tokenrs",
-  "version": "1.3.3",
+  "version": "1.3.4",
   "description": "tokenrs（tokenrs.cc.cd）用量统计（多账号 / 多 API key，只统计勾选模型）+ 每日 DeepSeek-V4.1-flash 免费额度自动领取 + 模型提供商（账号轮换）+ QQ 内查询用量。独立 DSH 插件，不修改 DSH 自带功能。",
   "type": "module",
   "exports": {
