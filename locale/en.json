@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "tokenrs usage",
-    "description": "Track tokenrs token consumption across multiple API keys, and auto-claim the daily 100M-token reward with one or more signed-in accounts."
+    "description": "Track tokenrs token consumption across multiple API keys (only selected models), and auto-claim the daily free DeepSeek-V4.1-flash token reward with one or more signed-in accounts."
   }
 }

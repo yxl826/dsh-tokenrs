@@ -216,6 +216,23 @@ export function apply(ctx, config = {}) {
   if (!state.accounts || typeof state.accounts !== 'object') state.accounts = {};
   const saveState = () => writeJson(STATE_FILE, state);
 
+  // 用量只统计设置页勾选的模型；cfg.models === null 表示全部模型都统计
+  const selectedModels = () => (Array.isArray(cfg.models) ? new Set(cfg.models.map((m) => String(m || ''))) : null);
+  // /usage/timeseries?model=xxx 实测会被忽略，必须加 group_by=model 再按点过滤
+  const filterModelPoints = (points) => {
+    const set = selectedModels();
+    const list = Array.isArray(points) ? points : [];
+    return set ? list.filter((p) => set.has(String(p?.model || ''))) : list;
+  };
+  // 每日免费额度只覆盖 deepseek-v4.1-flash；同批发下来的 agnes 15 天卡不算「今日剩余」
+  const DAILY_QUOTA_MODEL = 'deepseek-v4.1-flash';
+  const isDailyQuotaCard = (card) => {
+    if (!card) return false;
+    const models = Array.isArray(card.models) ? card.models : [];
+    if (models.some((m) => String(m?.name || m || '') === DAILY_QUOTA_MODEL)) return true;
+    return String(card.title || '') === DAILY_QUOTA_MODEL;
+  };
+
   // ── QQ 内查询（复用 surfcore 插件的 OneBot 连接）────────────────
   let dbgRef = () => {};
   // 进程级单例：插件重载（HMR / set_bundle）时只换消息处理器，绝不新建第二条 WS，
@@ -457,28 +474,45 @@ export function apply(ctx, config = {}) {
   async function fetchKeyUsage(k) {
     const [summaryR, seriesR] = await Promise.all([
       http('GET', '/api/v1/usage/summary', { token: k.key }),
-      http('GET', '/api/v1/usage/timeseries?granularity=hour', { token: k.key }),
+      // group_by=model 才会按模型拆点；只传 model= 参数实测会被后端忽略
+      http('GET', '/api/v1/usage/timeseries?granularity=hour&group_by=model', { token: k.key }),
     ]);
     const bad = [summaryR, seriesR].find((r) => r.status >= 400);
     if (bad) throw new Error(errMsg(bad));
-    const total = summaryR.json?.total || summaryR.json?.consumed || null;
+    const summary = summaryR.json?.total || summaryR.json?.consumed || null;
+    const modelSet = selectedModels();
+    const allowed = (name) => !modelSet || modelSet.has(String(name || ''));
+    // 累计也按模型过滤：summary.by_model 有分模型明细，不能用 total 的全量
+    const byModel = Array.isArray(summary?.by_model) ? summary.by_model.filter((m) => allowed(m?.model)) : [];
+    const fromRows = (rows) => ({
+      calls: rows.reduce((s, m) => s + (Number(m.calls) || 0), 0),
+      totalTokens: rows.reduce((s, m) => s + (Number(m.total_tokens) || 0), 0),
+      promptTokens: rows.reduce((s, m) => s + (Number(m.prompt_tokens) || 0), 0),
+      completionTokens: rows.reduce((s, m) => s + (Number(m.completion_tokens) || 0), 0),
+      cost: rows.reduce((s, m) => s + (Number(m.cost) || 0), 0),
+      activeDays: Number(summary?.active_days) || 0,
+      peakTokens: Number(summary?.peak_tokens) || 0,
+    });
+    const total = modelSet
+      ? (byModel.length ? fromRows(byModel) : null)
+      : (summary ? {
+        calls: Number(summary.calls) || 0,
+        totalTokens: Number(summary.total_tokens) || 0,
+        promptTokens: Number(summary.prompt_tokens) || 0,
+        completionTokens: Number(summary.completion_tokens) || 0,
+        cost: Number(summary.cost) || 0,
+        activeDays: Number(summary.active_days) || 0,
+        peakTokens: Number(summary.peak_tokens) || 0,
+      } : null);
     // 以宿主机时区自然日为准（tokenrs 原始数据是 UTC 小时点）
-    const days = localDaysFromHourly(seriesR.json?.points);
+    const days = localDaysFromHourly(filterModelPoints(seriesR.json?.points));
     const todayKey = localDate();
     const todayRow = days.find((d) => d.date === todayKey) || { date: todayKey, calls: 0, totalTokens: 0, cost: 0 };
     return {
       id: k.id,
       label: k.label,
       masked: maskKey(k.key),
-      total: total ? {
-        calls: Number(total.calls) || 0,
-        totalTokens: Number(total.total_tokens) || 0,
-        promptTokens: Number(total.prompt_tokens) || 0,
-        completionTokens: Number(total.completion_tokens) || 0,
-        cost: Number(total.cost) || 0,
-        activeDays: Number(total.active_days) || 0,
-        peakTokens: Number(total.peak_tokens) || 0,
-      } : null,
+      total,
       today: todayRow,
       last14: days.slice(-14),
       ok: true,
@@ -602,7 +636,7 @@ export function apply(ctx, config = {}) {
 
   function activeCardRemaining(cards) {
     if (!Array.isArray(cards)) return null;
-    const active = cards.filter((c) => c && c.status === 'active' && (Number(c.tokens_remaining) || 0) > 0);
+    const active = cards.filter((c) => c && isDailyQuotaCard(c) && c.status === 'active' && (Number(c.tokens_remaining) || 0) > 0);
     if (!active.length) return 0;
     // 只算最近一次领取的那批卡（valid_from 相同），避免把 15 天有效的 agnes 卡重复累加
     const latestFrom = active.reduce((m, c) => (!m || String(c.valid_from || '') > m ? String(c.valid_from || '') : m), '');
@@ -709,9 +743,9 @@ export function apply(ctx, config = {}) {
         getCards(acc, force),
       ]);
       const drop = drops[0] || null;
-      // 每日免费额度：把所有 quota_card 加起来（7000 万 + 3000 万 = 1 亿）
+      // 每日免费额度只算 DeepSeek-V4.1-flash 对应的卡，不混入 agnes 等其它模型的卡
       const quotaTokens = drop
-        ? (drop.rewards || []).filter((r) => r.kind === 'quota_card').reduce((sum, r) => sum + (Number(r.tokens) || 0), 0)
+        ? (drop.rewards || []).filter((r) => r.kind === 'quota_card' && isDailyQuotaCard(r)).reduce((sum, r) => sum + (Number(r.tokens) || 0), 0)
         : 0;
       // 真实可用额度：最近一批 active 卡的 tokens_remaining 之和（比「额度 - 今日用量」准）
       const cardRemaining = activeCardRemaining(cards);
@@ -860,8 +894,8 @@ export function apply(ctx, config = {}) {
       }
       let todayTokens = 0;
       try {
-        const r = await http('GET', '/api/v1/usage/timeseries?granularity=hour', { token: entry.key });
-        const days = localDaysFromHourly(r.json?.points);
+        const r = await http('GET', '/api/v1/usage/timeseries?granularity=hour&group_by=model', { token: entry.key });
+        const days = localDaysFromHourly(filterModelPoints(r.json?.points));
         todayTokens = days.find((d) => d.date === localDate())?.totalTokens || 0;
       } catch { /* 用量查不到不阻塞换号 */ }
       out.push({ accountId: acc.id, username: acc.username, key: entry.key, todayTokens });
@@ -1020,7 +1054,7 @@ export function apply(ctx, config = {}) {
   if (tools?.register) {
     ctx.effect(() => tools.register({
       name: 'tokenrs_usage',
-      description: '查询 tokenrs 的 token 用量（按 API key 汇总：今日、累计、近 7 天）与多账号每日 1 亿额度领取状态；action=claim 时立即给所有账号领取。',
+      description: '查询 tokenrs 的 token 用量（按 API key 汇总，只统计设置页勾选的模型：今日、累计、近 7 天）与多账号每日 DeepSeek-V4.1-flash 免费额度领取状态；action=claim 时立即给所有账号领取。',
       parameters: {
         type: 'object',
         properties: {
@@ -1053,7 +1087,7 @@ export function apply(ctx, config = {}) {
             `  累计：${(t?.totalTokens || 0).toLocaleString('en-US')} tokens / ${t?.calls || 0} 次请求 / ¥${(t?.cost || 0).toFixed(3)}`,
             `  今日（本机时区）：${(t?.todayTokens || 0).toLocaleString('en-US')} tokens / ${t?.todayCalls || 0} 次请求`,
             ...(snap.usage?.keys || []).map((k) => `  · ${k.label || k.masked}：今日 ${(k.today?.totalTokens || 0).toLocaleString('en-US')} / 累计 ${(k.total?.totalTokens || 0).toLocaleString('en-US')}${k.ok ? '' : '（拉取失败：' + k.error + '）'}`),
-            `每日额度（${snap.server.accountCount} 个账号，今日剩余 ${fmtTokQq(snap.quota?.remainingTokens || 0)} / ${fmtTokQq(snap.quota?.tokens || 0)} tokens）`,
+            `每日额度（DeepSeek-V4.1-flash，${snap.server.accountCount} 个账号，今日剩余 ${fmtTokQq(snap.quota?.remainingTokens || 0)} / ${fmtTokQq(snap.quota?.tokens || 0)} tokens）`,
             ...(snap.accounts || []).map((a) => `  · ${a.username || a.label || a.id}：${a.ok ? (a.claimable ? '今天可领取' : `今日 ${a.claimedToday}/${a.dailyLimit ?? '?'} 已领取`) + (a.nextResetAt ? '，下次重置 ' + a.nextResetAt : '') : '登录/查询失败：' + a.error}${a.claimAt ? '（每日 ' + a.claimAt + ' 领取）' : ''}`),
             `自动领取：${snap.auto.enabled ? '开' : '关'}（每 ${snap.auto.checkEveryMin} 分钟）`,
           ];

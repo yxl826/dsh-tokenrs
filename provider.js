@@ -148,7 +148,7 @@ export class TokenrsAdapter {
         {
           id: 'deepseek-v4.1-flash',
           name: 'deepseek-v4.1-flash',
-          description: '每日 1 亿 tokens 免费额度（按账号领取） · 账号 API 直连',
+          description: '每日 DeepSeek-V4.1-flash 免费额度（按账号领取） · 账号 API 直连',
           inputModalities: ['text'],
         },
         ...list,

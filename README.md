@@ -2,8 +2,8 @@
 
 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（DSH）插件：把 [tokenrs](https://tokenrs.cc.cd) 的用量统计、每日免费额度领取和模型调用接到一起。
 
-- **用量面板**：多账号、多 API key 汇总，按账号展示今日 / 累计 / 今日剩余免费额度，14 天趋势图；额度是免费的，所以不显示金额，只显示还剩多少 tokens；
-- **每日 1 亿 tokens**：每个 tokenrs 账号每天可领 1 亿 tokens 的免费额度，插件定时自动领取，也可以手动点一下；
+- **用量面板**：多账号、多 API key 汇总，**只统计设置页勾选的模型**，按账号展示今日 / 累计 / 今日剩余免费额度，14 天趋势图；额度是免费的，所以不显示金额，只显示还剩多少 tokens；
+- **每日免费额度**：每个 tokenrs 账号每天可领 DeepSeek-V4.1-flash 的免费额度（tokenrs 当前发放 1 亿+ tokens，以实际领取为准），插件定时自动领取，也可以手动点一下；「今日剩余」只算这个模型的额度卡，不混入 agnes 等其它模型的卡；
 - **按账号自定义领取时刻**：每个账号可以单独设一个领取时间（如 01:00 / 09:30 / 17:00），到点才领。领到的额度卡 24 小时有效，错开领取时刻就能让各账号的卡错开过期，避免所有账号在同一时刻一起失效出现空窗；
 - **模型提供商**：在插件里直接填 tokenrs 账号密码，自动创建 / 复用 API key，注册成 DSH 的模型提供商（路由名 `tokenrs-account`），模型会出现在模型选择列表里；额度用尽时自动切到下一个账号；
 - **QQ 内查询**：在 QQ 里发一条命令，直接回一张按账号统计的用量卡片（复用 [surfcore](https://github.com/yxl826/surfcore) 已配置好的 OneBot 连接，不用另外配机器人）。
@@ -93,7 +93,7 @@ plugin_manager install_bundle(target="./dsh-tokenrs-1.3.1.tgz")
 - 多个账号时按「今日已用 token 最少」排序挑账号；遇到 401 / 402 / 429 或响应里出现额度不足字样，会标记该账号并换下一个；**已经开始输出内容后不会重试**（避免前端重复文本）；
 - DSH 里可能同时看到 `tokenrs-account` 和 `tokenrs-account-vision`（vision 路由由 `dsh-vision-router` 包装）。
 
-额度规则：每个 tokenrs 账号每天可领 1 亿 tokens（按北京时间 00:00 重置）；插件按本机时区聚合每日用量。
+额度规则：每个 tokenrs 账号每天可领 DeepSeek-V4.1-flash 的免费额度（tokenrs 当前发放 1 亿+ tokens，按北京时间 00:00 重置）；插件按本机时区聚合每日用量，只统计设置页勾选的模型。
 
 ## HTTP API
 
@@ -124,7 +124,7 @@ plugin_manager install_bundle(target="./dsh-tokenrs-1.3.1.tgz")
 - QQ 功能依赖 **surfcore** 的 OneBot 配置（`<surfcore>/config.json` 的 `snowluma` 段；旧版 `dsh-surfcore-usage` 缓存在 `~/.dsh/surfcore-usage/config.json` 的配置也能读），没装 surfcore 时开关不可用；
 - 模型提供商依赖宿主 `llm` 服务的适配器契约（duck-typed，无类型依赖），DSH 大版本升级后可能需要适配；
 - tokenrs 的 `/api/v1/keys` 列表不返回 key 明文，明文只保存在本机 state.json；换机器需要重新登录账号；
-- 免费额度是按账号 1 亿 tokens/天，不是按 key；插件已按账号去重，不会把多个 key 的用量重复相加。
+- 免费额度是按账号发放（DeepSeek-V4.1-flash，每天约 1 亿 tokens），不是按 key；插件已按账号去重，不会把多个 key 的用量重复相加；领到的卡里还有 agnes 等其它模型的 15 天卡，「今日剩余」只统计 DeepSeek-V4.1-flash 的当日卡。
 - tokenrs 前面的 openresty 网关有自己的超时：带大图/长上下文的请求偶尔会返回 `504 Gateway Time-out`（HTML）。插件会把这类 5xx 当成临时故障，在还没吐出内容前换账号重试一次；如果仍然失败，会把 HTML 换成一句「网关超时/上游不可用」，不会把整段 HTML 甩到界面上。
 
 ## 开发

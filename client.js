@@ -332,15 +332,15 @@ window.__ModuleLoader__.load({
         h(Metric, { label: `${keys.length} 个 key 累计`, value: fmtTok(totals?.totalTokens), sub: `${fmtInt(totals?.calls)} 次请求` }),
         h(Metric, { label: '近 7 天', value: fmtTok((usage?.last7 || []).reduce((s, p) => s + (p.totalTokens || 0), 0)), sub: '合计 tokens' }),
         h(Metric, {
-          label: '今日剩余额度（全部账号）',
+          label: '今日剩余 · DeepSeek-V4.1-flash',
           value: fmtTok(quotaLeft),
           sub: `${fmtTok(quotaTotal)} 额度 · ${accounts.length} 个账号`,
         }),
       );
 
       const chart = series.length ? h('div', { style: S.card },
-        h('div', { style: S.cardTitle }, '最近 14 天用量（所有 key 汇总）'),
-        h('div', { style: S.desc }, '按本机时区的自然日统计（每天 0 点分日）；数据来自 tokenrs 的小时级用量，聚合到本机时区。'),
+        h('div', { style: S.cardTitle }, '最近 14 天用量（勾选模型 · 所有 key 汇总）'),
+        h('div', { style: S.desc }, '按本机时区的自然日统计（每天 0 点分日）；只统计设置页勾选的模型，数据来自 tokenrs 的小时级用量，聚合到本机时区。'),
         h('div', { style: S.bars },
           series.map((p, i) => {
             const pct = (p.totalTokens || 0) / maxBar;
@@ -379,7 +379,7 @@ window.__ModuleLoader__.load({
         h('div', { style: S.between },
           h('div', { style: { flex: '1 1 320px' } },
             h('div', { style: S.cardTitle }, '模型列表（勾选显示）'),
-            h('div', { style: S.desc }, '只显示勾选的模型；不勾选的不会出现在 DSH 的模型选择器里。全部不勾选等于隐藏这个提供商。'),
+            h('div', { style: S.desc }, '只显示勾选的模型；不勾选的不会出现在 DSH 的模型选择器里，用量面板也不会统计它们的调用。全部不勾选等于隐藏这个提供商。'),
           ),
           h('div', { style: S.row },
             h('span', { style: S.chip }, `已选 ${checkedIds.length}/${allModelIds.length || '—'}`),
@@ -478,12 +478,12 @@ window.__ModuleLoader__.load({
           h('button', { style: S.ghostSmall, disabled: busy === 'rmacc:' + a.id, onClick: () => onRemoveAccount(a.id) },
             pendingRemove === 'acc:' + a.id ? '确认移除？' : '移除'),
         );
-      }) : h('div', { style: S.desc }, '还没有添加 tokenrs 账号。领取（领取每日 1 亿额度）必须用账号登录，API key 不行；多个账号会依次领取。');
+      }) : h('div', { style: S.desc }, '还没有添加 tokenrs 账号。领取每日免费额度（DeepSeek-V4.1-flash）必须用账号登录，API key 不行；多个账号会依次领取。');
 
       return h('div', { style: S.wrap },
         h('div', { style: S.head }, 'tokenrs 用量与每日领取'),
         h('div', { style: S.hint },
-          '用量按 API key 统计（可添加多个 key 一起汇总）；每日 1 亿 tokens 的额度要用账号登录才能领取，可添加多个账号。插件每 '
+          '用量按 API key 统计（可添加多个 key 一起汇总），只统计上面勾选的模型；每日免费额度（DeepSeek-V4.1-flash，tokenrs 当前发放 1 亿+ tokens）要用账号登录才能领取，可添加多个账号。插件每 '
           + (snap?.auto?.checkEveryMin || 5) + ' 分钟检查一次额度，可领就自动领取。',
         ),
         loading ? h('div', { style: S.desc }, '加载中…') : null,
@@ -517,7 +517,7 @@ window.__ModuleLoader__.load({
               h('div', null,
                 h('div', { style: S.cardTitle }, '每日额度'),
                 h('div', { style: S.desc },
-                  `每日 1 亿 tokens 的 quota card，每天重置一次${snap?.nextResetAt ? '；下次重置 ' + fmtDT(snap.nextResetAt) + '（' + fmtCountdown(resetMs) + '）' : ''}。`),
+                  `每日 DeepSeek-V4.1-flash 免费额度（以 tokenrs 实际发放为准，目前 1 亿+ tokens）的 quota card，每天重置一次${snap?.nextResetAt ? '；下次重置 ' + fmtDT(snap.nextResetAt) + '（' + fmtCountdown(resetMs) + '）' : ''}。`),
               ),
               h('div', { style: S.row },
                 h('button', { style: autoOn ? S.ghostOn : S.ghost, disabled: !!busy, onClick: onToggleAuto }, autoOn ? '自动领取：开' : '自动领取：关'),
@@ -578,7 +578,7 @@ window.__ModuleLoader__.load({
                   busy === 'qqcmd' ? '保存中…' : '保存命令'),
               ),
               h('div', { style: { ...S.desc, marginTop: 8 } },
-                `用法：QQ 里给机器人发 /${qqState.cmdUsage} 出用量图（后面加 refresh 强制刷新）；发 /${qqState.cmdClaim} 领取每日 1 亿额度。只响应 surfcore 里配置的主人 QQ。`),
+                `用法：QQ 里给机器人发 /${qqState.cmdUsage} 出用量图（后面加 refresh 强制刷新，只统计勾选的模型）；发 /${qqState.cmdClaim} 领取每日 DeepSeek-V4.1-flash 免费额度。只响应 surfcore 里配置的主人 QQ。`),
             ) : null,
             h('div', { style: { ...S.row, marginTop: 12 } },
               h('button', { style: S.ghostSmall, disabled: cardBusy, onClick: onPreviewCard },
