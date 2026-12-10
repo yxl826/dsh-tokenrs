@@ -1,5 +1,5 @@
 /**
- * dsh-tokenrs —— tokenrs 用量统计（多 API key）+ 每日 1 亿额度自动领取（多账号）
+ * dsh-tokenrs —— tokenrs 用量统计（多 API key，只统计勾选模型）+ 每日免费额度自动领取（多账号）
  *
  * 关键事实（已实测 tokenrs.cc.cd 后端）：
  *   - /api/v1/usage/* 系列可以直接用 API key 当 Bearer 调用（不需要账号密码），

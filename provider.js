@@ -141,7 +141,7 @@ export class TokenrsAdapter {
     if (!list.length) {
       list = [{ id: 'deepseek-v4.1-flash', name: 'deepseek-v4.1-flash', inputModalities: ['text'] }]
     }
-    // 每日 1 亿免费额度只覆盖 DeepSeek-V4.1-flash；目录里有时只给 -1017 之类的分支，
+    // 每日免费额度只覆盖 DeepSeek-V4.1-flash；目录里有时只给 -1017 之类的分支，
     // 这里显式补上这个型号，保证模型列表里能选到（实测账号 key 可直接调用）。
     if (!list.some((m) => m.id === 'deepseek-v4.1-flash')) {
       list = [
