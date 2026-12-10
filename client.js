@@ -223,13 +223,13 @@ window.__ModuleLoader__.load({
         setStyleForm({
           theme: styleCfg.theme || 'light',
           background: styleCfg.background || '',
-          cardOpacity: Number.isFinite(Number(styleCfg.opacity)) ? Number(styleCfg.opacity) : 0.55,
+          cardOpacity: Number.isFinite(Number(styleCfg.opacity)) ? Number(styleCfg.opacity) : 0.2,
           cardBlur: Number.isFinite(Number(styleCfg.blur)) ? Number(styleCfg.blur) : 6,
           accentColor: styleCfg.accent || '',
         });
       }, [snap, styleForm, styleCfg.theme, styleCfg.background, styleCfg.opacity, styleCfg.blur, styleCfg.accent]);
       const formStyle = styleForm || {
-        theme: 'light', background: '', cardOpacity: 0.55, cardBlur: 6, accentColor: '',
+        theme: 'light', background: '', cardOpacity: 0.2, cardBlur: 6, accentColor: '',
       };
       const setStyle = (patch) => { setStyleForm({ ...formStyle, ...patch }); setNotice(''); };
       const onSaveStyle = async () => {

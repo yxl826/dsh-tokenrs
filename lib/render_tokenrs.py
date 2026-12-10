@@ -21,7 +21,7 @@ payload:
   "style": {
     "background": "file://…|http(s)://…|本地路径（留空用自带壁纸，再退回渐变）",
     "theme": "light|dark|aero-light|aero-dark|status-pro",
-    "opacity": 0.55,     # 磨砂层最低厚度（深色主题有 0.68 的下限）
+    "opacity": 0.2,      # 磨砂层最低厚度（深色主题有 0.68 的下限）
     "blur": 6,           # 背景模糊半径 0..24
     "accent": "#rrggbb"  # 覆盖主题强调色
   }

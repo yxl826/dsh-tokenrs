@@ -40,8 +40,8 @@ dsh plugin install --profile desktop "<绝对路径>/dsh-tokenrs"
 **3. 从 npm / 本地 tarball**
 
 ```bash
-npm pack            # 生成 dsh-tokenrs-1.3.5.tgz
-plugin_manager install_bundle(target="./dsh-tokenrs-1.3.5.tgz")
+npm pack            # 生成 dsh-tokenrs-1.3.6.tgz
+plugin_manager install_bundle(target="./dsh-tokenrs-1.3.6.tgz")
 ```
 
 安装后重启 DSH（或刷新页面），「设置 → 插件」里会多出 **tokenrs 用量** 一节。

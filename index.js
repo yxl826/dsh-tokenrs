@@ -138,7 +138,7 @@ function normalizeConfig(raw) {
     // 卡片悬浮框样式（毛玻璃）
     background: String(src.background || '').trim(),
     theme: ['dark', 'light'].includes(src.theme) ? src.theme : 'light',
-    cardOpacity: Number.isFinite(Number(src.cardOpacity)) ? Math.min(1, Math.max(0, Number(src.cardOpacity))) : 0.55,
+    cardOpacity: Number.isFinite(Number(src.cardOpacity)) ? Math.min(1, Math.max(0, Number(src.cardOpacity))) : 0.2,
     cardBlur: Number.isFinite(Number(src.cardBlur)) ? Math.min(24, Math.max(0, Math.round(Number(src.cardBlur)))) : 6,
     accentColor: String(src.accentColor || '').trim(),
     qq: {
@@ -837,7 +837,7 @@ export function apply(ctx, config = {}) {
       style: {
         background: cfg.background || '',
         theme: cfg.theme || 'light',
-        opacity: Number(cfg.cardOpacity ?? 0.55),
+        opacity: Number(cfg.cardOpacity ?? 0.2),
         blur: Number(cfg.cardBlur ?? 6),
         accent: cfg.accentColor || '',
       },
