@@ -249,8 +249,14 @@ def main():
             text_right(dr, col_total, y + 13, compact(a.get("totalTokens")), f_body, TEXT)
             remain = float(a.get("remainingTokens") or 0)
             text_right(dr, col_remain, y + 13, compact_short(remain), f_body, GOOD if remain > 0 else SUB)
-        # 额度状态 chip
-        if a.get("claimable"):
+        # 额度状态 chip：结合自定义领取时刻（未到点显示「待 HH:MM」，到点未领才显示「可领取」）
+        win = a.get("claimWindow") or {}
+        why = win.get("why", "")
+        if why == "already":
+            label, color = "已领取", GOOD
+        elif why == "waiting":
+            label, color = "待 " + str(a.get("claimAt") or ""), SUB
+        elif a.get("claimable"):
             label, color = "可领取", WARN
         elif int(a.get("claimedToday") or 0) > 0 or a.get("claimed"):
             label, color = "已领取", GOOD

@@ -571,6 +571,7 @@ export function apply(ctx, config = {}) {
 
   // ── 领取（多账号）───────────────────────────────────────────────
   const dropsCache = new Map(); // accountId -> {at, drops}
+  const cardsCache = new Map(); // accountId -> {at, cards}
   const DROPS_TTL = 30000;
   const ME_TTL = 20000;
 
@@ -581,6 +582,33 @@ export function apply(ctx, config = {}) {
     const drops = (Array.isArray(res?.data) ? res.data : []).map(normalizeDrop);
     dropsCache.set(acc.id, { at: Date.now(), drops });
     return drops;
+  }
+
+  // 额度卡的真实余额只能从 /rewards/cards 拿：drops 里的 tokens 是「发放量」，
+  // 不是「剩余量」（卡可能已过期/已消耗一部分）。取最近一次领取发出的那批 active 卡，
+  // 把它们的 tokens_remaining 加起来，才是「今日剩余」的准确值。
+  async function getCards(acc, force = false) {
+    const hit = cardsCache.get(acc.id);
+    if (!force && hit && Date.now() - hit.at < DROPS_TTL) return hit.cards;
+    try {
+      const res = await accountApi(acc, '/api/v1/rewards/cards?page_size=100');
+      const cards = Array.isArray(res?.data) ? res.data : [];
+      cardsCache.set(acc.id, { at: Date.now(), cards });
+      return cards;
+    } catch {
+      return null; // 拿不到就退回旧的「额度 - 今日用量」估算
+    }
+  }
+
+  function activeCardRemaining(cards) {
+    if (!Array.isArray(cards)) return null;
+    const active = cards.filter((c) => c && c.status === 'active' && (Number(c.tokens_remaining) || 0) > 0);
+    if (!active.length) return 0;
+    // 只算最近一次领取的那批卡（valid_from 相同），避免把 15 天有效的 agnes 卡重复累加
+    const latestFrom = active.reduce((m, c) => (!m || String(c.valid_from || '') > m ? String(c.valid_from || '') : m), '');
+    return active
+      .filter((c) => String(c.valid_from || '') === latestFrom)
+      .reduce((s, c) => s + (Number(c.tokens_remaining) || 0), 0);
   }
 
   const claimsOf = (acc) => accountState(acc.id).claims;
@@ -675,15 +703,18 @@ export function apply(ctx, config = {}) {
       ? { ready: true, masked: s.apiKey.masked || maskKey(s.apiKey.key), id: s.apiKey.id }
       : { ready: false, masked: '', id: null };
     try {
-      const [me, drops] = await Promise.all([
+      const [me, drops, cards] = await Promise.all([
         accountMe(acc, force),
         getDrops(acc, force),
+        getCards(acc, force),
       ]);
       const drop = drops[0] || null;
       // 每日免费额度：把所有 quota_card 加起来（7000 万 + 3000 万 = 1 亿）
       const quotaTokens = drop
         ? (drop.rewards || []).filter((r) => r.kind === 'quota_card').reduce((sum, r) => sum + (Number(r.tokens) || 0), 0)
         : 0;
+      // 真实可用额度：最近一批 active 卡的 tokens_remaining 之和（比「额度 - 今日用量」准）
+      const cardRemaining = activeCardRemaining(cards);
       s.lastError = '';
       return {
         id: acc.id,
@@ -699,6 +730,7 @@ export function apply(ctx, config = {}) {
         claimable: !!(drop && isDropClaimable(drop)),
         nextResetAt: drop?.nextResetAt || null,
         quotaTokens,
+        cardRemaining,
         todayTokens: 0,
         remainingTokens: null,
         gatesPending: drop ? drop.gates.filter((g) => !g.passed).map((g) => g.title || g.kind) : [],
@@ -734,7 +766,10 @@ export function apply(ctx, config = {}) {
     for (const a of accounts) {
       const today = todayByName.get(String(a.username || a.label || '')) || 0;
       a.todayTokens = today;
-      a.remainingTokens = a.quotaTokens ? Math.max(0, a.quotaTokens - today) : null;
+      // 优先用 tokenrs /rewards/cards 的真实剩余；拿不到再退回「额度 - 今日用量」估算
+      a.remainingTokens = a.cardRemaining != null
+        ? Math.max(0, Number(a.cardRemaining))
+        : (a.quotaTokens ? Math.max(0, a.quotaTokens - today) : null);
     }
     const quotaTotal = accounts.reduce((s, a) => s + (Number(a.quotaTokens) || 0), 0);
     const remainingTotal = accounts.reduce((s, a) => s + (a.remainingTokens == null ? 0 : Number(a.remainingTokens)), 0);
