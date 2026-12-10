@@ -699,6 +699,11 @@ export function apply(ctx, config = {}) {
         }
         const result = { accountId: acc.id, account: acc.username, ok: true, code: 'claimed', reason: '', drop: cand, response: r.json };
         recordClaim(acc, cand, result);
+        // 之前因为「没额度」被 402 打上冷却的号，领到额度后必须立刻解除，
+        // 否则 providerCandidates 仍会跳过它 → 明明有额度却没号可用。
+        const st = accountState(acc.id);
+        if (st.providerIssueAt) { st.providerIssueAt = 0; st.lastError = ''; saveState(); }
+        cardsCache.delete(acc.id); // 额度变了，缓存的余额作废，下次按真实余额排序
         dropsCache.delete(acc.id);
         log('领取成功', acc.username, JSON.stringify(r.json).slice(0, 200));
         return result;
@@ -892,15 +897,29 @@ export function apply(ctx, config = {}) {
         s.lastError = String(e?.message || e).slice(0, 200);
         continue;
       }
+      // 真实剩余额度：从 /rewards/cards 拿活跃卡的 tokens_remaining。
+      // 拿不到就记 null（未知），不因为接口抖动误杀账号。
+      let remainingTokens = null;
+      try {
+        remainingTokens = activeCardRemaining(await getCards(acc));
+      } catch { /* 额度查不到交给排序降级处理 */ }
       let todayTokens = 0;
       try {
         const r = await http('GET', '/api/v1/usage/timeseries?granularity=hour&group_by=model', { token: entry.key });
         const days = localDaysFromHourly(filterModelPoints(r.json?.points));
         todayTokens = days.find((d) => d.date === localDate())?.totalTokens || 0;
       } catch { /* 用量查不到不阻塞换号 */ }
-      out.push({ accountId: acc.id, username: acc.username, key: entry.key, todayTokens });
+      out.push({ accountId: acc.id, username: acc.username, key: entry.key, todayTokens, remainingTokens });
     }
-    out.sort((a, b) => a.todayTokens - b.todayTokens);
+    // 优先级：确认有额度(2) > 未知(1) > 确认无额度(0)。
+    // 「今日用量为 0」往往意味着「今天还没领额度」，正是 402 的根源，不能当好事排第一。
+    // 同档位内：有额度的按剩余额度降序，让最充裕的号先上。
+    const rank = (c) => (c.remainingTokens === null ? 1 : (c.remainingTokens > 0 ? 2 : 0));
+    out.sort((a, b) => {
+      if (rank(a) !== rank(b)) return rank(b) - rank(a);
+      if (rank(a) === 2 && a.remainingTokens !== b.remainingTokens) return b.remainingTokens - a.remainingTokens;
+      return a.todayTokens - b.todayTokens;
+    });
     return out;
   }
 
