@@ -1135,6 +1135,9 @@ export function apply(ctx, config = {}) {
   const web = ctx.get?.('webServer') ?? ctx.webServer;
   let lastState = null;
   let lastStateAt = 0;
+  // 任何改动用量/账号/配置的操作后必须失效 /state 的 30 秒缓存，
+  // 否则前端增删后立刻 load() 会拿到还含旧数据的缓存快照，表现为「移除没生效」。
+  const invalidateState = () => { lastState = null; lastStateAt = 0; };
 
   const API = '/dsh-tokenrs/api';
   if (web?.register) {
@@ -1235,6 +1238,7 @@ export function apply(ctx, config = {}) {
               cfg.apiKeys = cfg.apiKeys.filter((k) => k.id !== String(body?.id || ''));
               saveConfig();
               usageCache = { at: 0, data: null };
+              invalidateState();
               send(res, 200, { ok: true });
               return;
             }
@@ -1248,6 +1252,7 @@ export function apply(ctx, config = {}) {
             cfg.apiKeys.push(item);
             saveConfig();
             usageCache = { at: 0, data: null };
+            invalidateState();
             send(res, 200, { ok: true, item: { id: item.id, label: item.label, masked: maskKey(item.key) } });
             return;
           }
@@ -1265,6 +1270,7 @@ export function apply(ctx, config = {}) {
               saveConfig();
               saveState();
               startTimers();
+              invalidateState();
               send(res, 200, { ok: true });
               return;
             }
@@ -1275,6 +1281,7 @@ export function apply(ctx, config = {}) {
               acc.claimAt = normalizeClaimAt(body?.claimAt);
               saveConfig();
               startTimers();
+              invalidateState();
               send(res, 200, { ok: true, claimAt: acc.claimAt, claimWindow: claimWindowInfo(acc) });
               return;
             }
@@ -1298,6 +1305,7 @@ export function apply(ctx, config = {}) {
             cfg.accounts.push(acc);
             saveConfig();
             startTimers();
+            invalidateState();
             let apiKey = null;
             let keyError = '';
             try {
@@ -1320,6 +1328,8 @@ export function apply(ctx, config = {}) {
             const body = await readJsonBody();
             const results = await claimAll(body?.accountId ? String(body.accountId) : undefined);
             const snap = await fullSnapshot();
+            lastState = { ...snap, qq: qqSnapshot() };
+            lastStateAt = Date.now();
             send(res, 200, { ok: results.some((r) => r.ok), results, snapshot: snap });
             return;
           }
@@ -1355,6 +1365,7 @@ export function apply(ctx, config = {}) {
             startTimers();
             usageCache = { at: 0, data: null };
             dropsCache.clear();
+            invalidateState();
             const snap = await fullSnapshot();
             send(res, 200, { ok: true, snapshot: snap });
             return;
@@ -1378,6 +1389,7 @@ export function apply(ctx, config = {}) {
               }
               cfg.background = file;
               saveConfig();
+              invalidateState();
               send(res, 200, { ok: true, background: file, bytes: buf.length, config: { background: cfg.background, theme: cfg.theme, cardOpacity: cfg.cardOpacity, cardBlur: cfg.cardBlur, accentColor: cfg.accentColor } });
             } catch (e) {
               send(res, 500, { ok: false, error: String(e?.message || e) });
@@ -1392,6 +1404,7 @@ export function apply(ctx, config = {}) {
             }
             cfg.background = '';
             saveConfig();
+            invalidateState();
             send(res, 200, { ok: true, config: { background: '', theme: cfg.theme, cardOpacity: cfg.cardOpacity, cardBlur: cfg.cardBlur, accentColor: cfg.accentColor } });
             return;
           }

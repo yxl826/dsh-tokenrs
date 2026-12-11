@@ -24,8 +24,12 @@ payload:
     "opacity": 0.2,      # 磨砂层最低厚度（深色主题有 0.68 的下限）
     "blur": 6,           # 背景模糊半径 0..24
     "accent": "#rrggbb"  # 覆盖主题强调色
-  }
+  },
+  "device": {"cpu", "cores", "memTotal", "memUsed", "uptime", "os", "arch", "node"}  # 可选，底部设备信息
 }
+
+输出 PNG 与背景壁纸同宽高比（默认 1300×2311 → 720×1280），
+内容排布更宽松，底部可带设备信息（和 SurfCore Usage 一致）。
 """
 import hashlib
 import json
@@ -37,10 +41,12 @@ from urllib.parse import urlparse, unquote
 
 from PIL import Image, ImageDraw, ImageFont, ImageFilter
 
-W = 720          # 卡片内容宽度
+W = 720          # 卡片内容宽度（main() 会按背景壁纸比例改写）
 PAD = 40
 OUT = 38         # 悬浮框外边距（背景露出的部分，越大悬浮感越强）
 RADIUS = 30      # 悬浮框圆角
+MAX_OUT_W = 720  # 输出图最大宽度（按壁纸比例缩放的上限）
+MIN_OUT_H = 900  # 输出图最小高度
 
 S = 2   # 超采样倍率：按 2 倍分辨率出图，手机端放大时不发虚、字边无锯齿
 try:
@@ -344,6 +350,33 @@ def load_background(spec, size):
                 pass
 
 
+def source_size(spec):
+    """读取背景图原始尺寸，用于让输出图与壁纸同宽高比。失败回落到默认壁纸尺寸。"""
+    s = str(spec).strip() if spec else ""
+    path = s
+    try:
+        if not s:
+            if os.path.exists(DEFAULT_BG):
+                path = DEFAULT_BG
+            else:
+                return (1300, 2311)
+        if s.lower().startswith("http://") or s.lower().startswith("https://"):
+            req = urllib.request.Request(s, headers={"User-Agent": "Mozilla/5.0 TokenRS/1.0"}, method="GET")
+            with urllib.request.urlopen(req, timeout=12) as resp:
+                head = resp.read(256 * 1024)
+            from io import BytesIO
+            im = Image.open(BytesIO(head))
+            return im.size
+        if s.lower().startswith("file://"):
+            path = unquote(urlparse(s).path)
+            if os.name == "nt" and path.startswith("/") and len(path) > 2 and path[2] == ":":
+                path = path[1:]
+        im = Image.open(path)
+        return im.size
+    except Exception:
+        return (1300, 2311)
+
+
 def make_gradient(size, theme):
     """无自定义背景时生成柔和渐变底图（numpy 向量化，比逐像素循环快约 100 倍）。"""
     w, h = size
@@ -401,6 +434,85 @@ def compact_short(n):
     return "%d" % round(v)
 
 
+BRAND_STYLE = {
+    "AMD":   ((237, 28, 36),  "A"),
+    "INTEL": ((0, 104, 181),  "i"),
+    "APPLE": ((74, 74, 82),   ""),
+    "ARM":   ((0, 148, 190),  "A"),
+    "NVIDIA": ((118, 185, 0), "N"),
+}
+
+
+def brand_of(cpu):
+    u = str(cpu or "").upper()
+    if "AMD" in u:
+        return "AMD"
+    if "INTEL" in u:
+        return "INTEL"
+    if "APPLE" in u or "M1" in u or "M2" in u or "M3" in u or "M4" in u:
+        return "APPLE"
+    if "SNAPDRAGON" in u or "QUALCOMM" in u or "ARM" in u:
+        return "ARM"
+    return ""
+
+
+def draw_brand_tile(d, x, y, size, brand):
+    """画一个品牌色小块 + 白色字母，作为 CPU 品牌图标。"""
+    color, letter = BRAND_STYLE.get(brand, ((128, 132, 158), ""))
+    r = max(3, int(size * 0.24))
+    d.rounded_rectangle([x, y, x + size, y + size], radius=r, fill=color)
+    if brand == "APPLE":
+        pad = size * 0.28
+        d.ellipse([x + pad, y + pad, x + size - pad, y + size - pad], fill=(255, 255, 255))
+        return
+    if letter:
+        f = font(max(9, int(round(size * 0.74))), True)
+        bb = d.textbbox((0, 0), letter, font=f)
+        tw, th = bb[2] - bb[0], bb[3] - bb[1]
+        d.text((x + (size - tw) / 2 - bb[0], y + (size - th) / 2 - bb[1] - size * 0.04),
+               letter, font=f, fill=(255, 255, 255))
+
+
+def fmt_bytes(n):
+    n = float(n or 0)
+    for unit in ("B", "KB", "MB", "GB", "TB"):
+        if abs(n) < 1024 or unit == "TB":
+            if unit == "B":
+                return "%d B" % int(n)
+            return "%.1f %s" % (n, unit)
+        n /= 1024
+    return "%.1f TB" % n
+
+
+def fmt_uptime(sec):
+    sec = int(sec or 0)
+    d, rem = divmod(sec, 86400)
+    h, rem = divmod(rem, 3600)
+    m = rem // 60
+    if d:
+        return "%d天 %d小时" % (d, h)
+    if h:
+        return "%d小时 %d分" % (h, m)
+    return "%d分钟" % m
+
+
+def fit_text(draw, text, fnt, max_w):
+    s = str(text or "")
+    bb = draw.textbbox((0, 0), s, font=fnt)
+    if bb[2] - bb[0] <= max_w:
+        return s
+    lo, hi = 0, len(s)
+    while lo < hi:
+        mid = (lo + hi + 1) // 2
+        cand = s[:mid] + "…"
+        bb = draw.textbbox((0, 0), cand, font=fnt)
+        if bb[2] - bb[0] <= max_w:
+            lo = mid
+        else:
+            hi = mid - 1
+    return s[:lo] + "…"
+
+
 def rounded(draw, box, r, fill):
     draw.rounded_rectangle(box, radius=r, fill=fill)
 
@@ -431,9 +543,11 @@ def main():
 
     t = data.get("totals") or {}
     accounts = data.get("accounts") or []
-    trend = data.get("trend") or []
+    # 柱状图固定按「最近 7 天」一周期显示，避免数据多时柱子挤成一团
+    trend = (data.get("trend") or [])[-7:]
     claim = data.get("claim") or {}
     style = data.get("style") or {}
+    device = data.get("device") or None
 
     # ---- 主题 ----
     global BG, CARD, CARD2, LINE, TEXT, SUB, ACCENT, ACCENT2, GOOD, WARN, BAD, TRACK
@@ -444,8 +558,9 @@ def main():
     tint = th["tint"]
     panel_color = th["panel"]
     BG = tuple(max(0, min(255, int(c * 0.55))) for c in tint)
-    CARD = tuple(max(0, min(255, int(c + 12))) for c in panel_color)
-    CARD2 = tuple(max(0, min(255, int(c + 26))) for c in panel_color)
+    # 卡片/进度条底色改为半透明：直接透出底下的模糊壁纸，不再是不透明的白色/黑色块。
+    CARD = tuple(max(0, min(255, int(c + 12))) for c in panel_color) + (52,)
+    CARD2 = tuple(max(0, min(255, int(c + 26))) for c in panel_color) + (72,)
     WHITE = th["text"]
     SUB = th["sub"]
     ACCENT = parse_hex_color(style.get("accent"), th["accent"])
@@ -468,15 +583,27 @@ def main():
     blur = int(style.get("blur") if style.get("blur") is not None else 6)
     blur = max(0, min(24, blur))
 
+    # ---- 输出画布：与背景壁纸同宽高比（默认壁纸 1300×2311 → 720×1280）----
+    global W
+    bw, bh = source_size(style.get("background"))
+    out_w = min(bw, MAX_OUT_W)
+    out_h = max(round(bh * out_w / bw), MIN_OUT_H)
+    out_h = min(out_h, round(out_w * 2.2))   # 极端高壁纸封顶，避免底部空白过大
+    W = out_w - 2 * OUT
+    h_aspect = out_h - 2 * OUT
+
     shown = accounts[:7]
     extra = max(0, len(accounts) - len(shown))
-    # 高度按账号行数自适应（字号放大后行距/间距同步放大，保证页脚不被挤掉）
-    H = 568 + 52 * len(shown) + (28 if extra else 0)
+    # 高度按内容铺开，且至少铺满壁纸比例；底部预留设备信息区
+    dev_h = 182 if device else 52
+    content_bottom = 586 + 56 * len(shown) + (28 if extra else 0)
+    H = max(h_aspect, content_bottom + dev_h + 16)
 
     # ---- 先在透明层上画内容（沿用原有坐标体系）----
     # 关键：透明层底色要用「面板色 + alpha 0」，不能用纯黑透明。
     # PIL 画抗锯齿字体时会把字形与底色混合，底色是黑就会在字边缘留下暗色毛刺。
-    panel = Image.new("RGBA", (W * S, H * S), panel_color + (0,))
+    # 内容层整块透明：卡片底色只由半透明 CARD 提供， Final 合成时透出模糊壁纸。
+    panel = Image.new("RGBA", (W * S, H * S), (0, 0, 0, 0))
     dr = ScaledDraw(ImageDraw.Draw(panel), S)
 
     # 正文/数字整体加大并加粗：中文 Regular 在缩图后笔画会糊，Bold 才锐利
@@ -491,73 +618,73 @@ def main():
 
     BX0, BW = PAD - 10, W - 2 * (PAD - 10)   # 块宽：比内容略宽，留内边距
 
-    y = 30
+    y = 36
     dr.text((PAD, y), "tokenrs 用量", font=f_title, fill=WHITE)
     tw = text_w(dr, "tokenrs 用量", f_title)
     dr.text((PAD + tw + 14, y + 12), data.get("date", ""), font=f_body, fill=SUB)
     url = str(data.get("baseUrl", "tokenrs"))
     uw = text_w(dr, url, f_sub)
     dr.text((W - PAD - uw, y + 10), url, font=f_sub, fill=SUB)
-    y += 52
+    y += 60
 
-    # 今日大数字卡片
-    rounded(dr, (PAD, y, W - PAD, y + 126), 16, CARD)
-    dr.text((PAD + 24, y + 20), "今日消耗", font=f_sub, fill=SUB)
-    dr.text((PAD + 24, y + 44), compact(t.get("todayTokens")), font=f_big, fill=ACCENT)
+    # 今日大数字卡片（加高到 158，左右分区之间留竖向分隔线）
+    CARD_H = 158
+    rounded(dr, (PAD, y, W - PAD, y + CARD_H), 16, CARD)
+    dr.text((PAD + 24, y + 22), "今日消耗", font=f_sub, fill=SUB)
+    dr.text((PAD + 24, y + 52), compact(t.get("todayTokens")), font=f_big, fill=ACCENT)
     nw = text_w(dr, compact(t.get("todayTokens")), f_big)
-    dr.text((PAD + 24 + nw + 8, y + 70), "token", font=f_body, fill=SUB)
-    dr.text((PAD + 24, y + 102), "%s 次调用 · 今日 ¥%.3f" % (t.get("todayCalls", 0), float(t.get("todayCost") or 0)),
+    dr.text((PAD + 24 + nw + 8, y + 84), "token", font=f_body, fill=SUB)
+    dr.text((PAD + 24, y + 122), "%s 次调用 · 今日 ¥%.3f" % (t.get("todayCalls", 0), float(t.get("todayCost") or 0)),
             font=f_small, fill=SUB)
+    # 竖向分隔线（浅色主题用半透明深线，深色主题用半透明亮线）
+    sep_x = PAD + 316
+    sep_color = tuple(int(c * 0.88) for c in panel_color) + (150,) if theme_name == "light" else tuple(min(255, int(c * 1.18)) for c in panel_color) + (150,)
+    dr.line([(sep_x, y + 24), (sep_x, y + CARD_H - 24)], fill=sep_color, width=2)
 
     # 右侧累计
-    rx = W - PAD - 260
-    dr.text((rx, y + 20), "累计消耗", font=f_sub, fill=SUB)
-    dr.text((rx, y + 44), compact(t.get("totalTokens")), font=f_num, fill=WHITE)
+    rx = sep_x + 26
+    dr.text((rx, y + 24), "累计消耗", font=f_sub, fill=SUB)
+    dr.text((rx, y + 52), compact(t.get("totalTokens")), font=f_num, fill=WHITE)
     cw = text_w(dr, compact(t.get("totalTokens")), f_num)
-    dr.text((rx + cw + 6, y + 54), "token", font=f_small, fill=SUB)
-    dr.text((rx, y + 84), "%s 次 · ¥%.2f · %s 天" % (t.get("calls", 0), float(t.get("cost") or 0), t.get("activeDays", 0)),
-            font=f_small, fill=SUB)
-    y += 148
+    dr.text((rx + cw + 6, y + 62), "token", font=f_small, fill=SUB)
+    dr.text((rx, y + 96), "%s 次 · ¥%.2f" % (t.get("calls", 0), float(t.get("cost") or 0)), font=f_small, fill=SUB)
+    dr.text((rx, y + 122), "%s 天活跃" % t.get("activeDays", 0), font=f_small, fill=SUB)
+    y += CARD_H + 34
 
-    # 趋势
+    # 趋势：柱状图区域加大，数值放到柱子顶端，按最近 7 天显示
     dr.text((PAD, y), "近 %d 日消耗" % len(trend), font=f_body, fill=WHITE)
-    y += 30
-    chart_h = 156
+    y += 36
+    chart_h = 232
     cw_total = W - PAD * 2
     rounded(dr, (PAD, y, W - PAD, y + chart_h), 14, CARD)
     if trend:
         maxv = max([1.0] + [float(p.get("tokens") or 0) for p in trend])
-        inner_x, inner_y = PAD + 18, y + 16
+        inner_x, inner_y = PAD + 18, y + 40       # 顶部留出数值文字空间
         inner_w = cw_total - 36
-        bar_h = 88
-        gap = 5
-        bw = max(6.0, (inner_w - gap * (len(trend) - 1)) / len(trend))
-        value_y = inner_y + bar_h + 10
-        day_y = value_y + 20
+        bar_h = 138                               # 柱子更高
+        gap = 14
+        bw = max(12.0, (inner_w - gap * (len(trend) - 1)) / len(trend))
+        day_y = inner_y + bar_h + 8
         for i, p in enumerate(trend):
             v = float(p.get("tokens") or 0)
             r = v / maxv
             bx = inner_x + i * (bw + gap)
-            bh = max(3, int(bar_h * r))
+            bh = max(4, int(bar_h * r))
             is_last = i == len(trend) - 1
-            rounded(dr, (bx, inner_y + bar_h - bh, bx + bw, inner_y + bar_h), 4, ACCENT if r > 0.02 else CARD2)
-            # 柱状图下方写用量
+            bar_top = inner_y + bar_h - bh
+            rounded(dr, (bx, bar_top, bx + bw, inner_y + bar_h), 5, ACCENT if r > 0.02 else CARD2)
+            # 数值放到柱子顶端上方，7 天间隔足够，完整显示不再被截断
             lbl = compact_short(v)
             lw = text_w(dr, lbl, f_tiny)
-            dr.text((bx + bw / 2 - lw / 2, value_y), lbl, font=f_tiny, fill=ACCENT2 if is_last else SUB)
-        # 日期：每天一格；字号变大后窄柱降级为只显示「日」，过窄则隔格显示，避免挤成一团
-        for i, p in enumerate(trend):
-            if bw < 26 and i % 2 == 1:
-                continue
-            lbl = str(p.get("day", ""))
-            if bw < 52 and len(lbl) > 2:
-                lbl = lbl[-2:]
-            lw = text_w(dr, lbl, f_date)
-            bx = inner_x + i * (bw + gap) + bw / 2 - lw / 2
-            dr.text((max(PAD + 6, min(W - PAD - lw - 6, bx)), day_y), lbl, font=f_date, fill=SUB)
+            dr.text((bx + bw / 2 - lw / 2, bar_top - 22), lbl,
+                    font=f_tiny, fill=ACCENT2 if is_last else SUB)
+            # 日期在底部：完整显示月-日（如 12-04），间隔已足够宽
+            lbl_d = str(p.get("day", ""))
+            lwd = text_w(dr, lbl_d, f_date)
+            dr.text((bx + bw / 2 - lwd / 2, day_y), lbl_d, font=f_date, fill=SUB)
     else:
         dr.text((PAD + 18, y + 38), "暂无趋势数据", font=f_body, fill=SUB)
-    y += chart_h + 26
+    y += chart_h + 36
 
     # 账号表
     claimed = int(claim.get("claimedCount") or 0)
@@ -567,24 +694,24 @@ def main():
         claimed, total_acc, claim.get("nextResetAt", "—"), " · 自动" if claim.get("autoClaim") else "")
     sw = text_w(dr, sub, f_small)
     dr.text((W - PAD - sw, y + 4), sub, font=f_small, fill=SUB)
-    y += 32
+    y += 36
 
     # 表头（数字列右对齐到同一条边线，与下面的数据行严格对齐）
-    col_today = PAD + 252
-    col_total = PAD + 372
-    col_remain = PAD + 500
+    col_today = PAD + 200
+    col_total = PAD + 320
+    col_remain = PAD + 440
     col_chip = W - PAD - 16
     dr.text((PAD + 16, y), "账号", font=f_small, fill=SUB)
     text_right(dr, col_today, y, "今日", f_small, SUB)
     text_right(dr, col_total, y, "累计", f_small, SUB)
     text_right(dr, col_remain, y, "今日剩余", f_small, SUB)
     text_right(dr, col_chip - 16, y, "领取", f_small, SUB)
-    y += 30
+    y += 34
 
     for a in shown:
         rounded(dr, (PAD, y, W - PAD, y + 46), 10, CARD)
         name = str(a.get("name", "账号"))
-        while text_w(dr, name, f_body) > 160 and len(name) > 2:
+        while text_w(dr, name, f_body) > 110 and len(name) > 2:
             name = name[:-1]
         if not a.get("ok", True):
             dr.text((PAD + 16, y + 13), name, font=f_body, fill=BAD)
@@ -612,17 +739,60 @@ def main():
         cx = col_chip - 16 - lw - 8
         rounded(dr, (cx, y + 12, cx + lw + 16, y + 36), 11, CARD2)
         dr.text((cx + 8, y + 17), label, font=f_small, fill=color)
-        y += 52
+        y += 56
 
     if extra:
         dr.text((PAD + 16, y + 4), "…另有 %d 个账号" % extra, font=f_small, fill=SUB)
 
-    # 底部
-    foot = "更新于 %s" % data.get("updatedAt", "—")
-    dr.text((PAD, H - 44), foot, font=f_small, fill=SUB)
-    tip = "数据来自 tokenrs 网关 /api/v1/usage"
-    tw2 = text_w(dr, tip, f_small)
-    dr.text((W - PAD - tw2, H - 44), tip, font=f_small, fill=SUB)
+    # ---- 底部：原页脚 + 设备信息（仿 SurfCore Usage）----
+    f_dev = font(16, True)
+    if device:
+        dy = H - dev_h + 12
+        # 原有「更新于 / 数据来源」页脚移到设备区上方
+        foot = "更新于 %s" % data.get("updatedAt", "—")
+        dr.text((PAD, dy - 26), foot, font=f_small, fill=SUB)
+        tip = "数据来自 tokenrs 网关 /api/v1/usage"
+        tw2 = text_w(dr, tip, f_small)
+        dr.text((W - PAD - tw2, dy - 26), tip, font=f_small, fill=SUB)
+
+        right = W - PAD
+        cores = int(device.get("cores") or 0)
+        mem_t = int(device.get("memTotal") or 0)
+        mem_u = int(device.get("memUsed") or 0)
+        mem_pct = (mem_u / mem_t * 100) if mem_t else 0
+        brand = brand_of(device.get("cpu"))
+        icon_sz = 18
+        cpu_x = PAD
+        if brand:
+            draw_brand_tile(dr, PAD, dy + 14, icon_sz, brand)
+            cpu_x = PAD + icon_sz + 7
+        cores_txt = "%d 核" % cores
+        cores_w = text_w(dr, cores_txt, f_dev)
+        cpu_avail = right - cores_w - 14 - cpu_x
+        cpu = fit_text(dr, str(device.get("cpu") or "Unknown CPU"), f_small, cpu_avail)
+        dr.text((cpu_x, dy + 12), cpu, font=f_small, fill=WHITE)
+        dr.text((right - cores_w, dy + 12), cores_txt, font=f_dev, fill=SUB)
+        dr.text((PAD, dy + 36), "内存 %s / %s  (%.0f%%)" % (fmt_bytes(mem_u), fmt_bytes(mem_t), mem_pct),
+                font=f_dev, fill=SUB)
+        up_txt = "运行 %s" % fmt_uptime(device.get("uptime"))
+        up_w = text_w(dr, up_txt, f_dev)
+        up_x = right - up_w
+        if up_x < PAD + 200:
+            f_dev2 = font(14, True)
+            up_w = text_w(dr, up_txt, f_dev2)
+            dr.text((right - up_w, dy + 38), up_txt, font=f_dev2, fill=SUB)
+        else:
+            dr.text((up_x, dy + 37), up_txt, font=f_dev, fill=SUB)
+        dr.text((PAD, dy + 62), fit_text(dr, "%s  ·  %s  ·  Node %s" % (
+            device.get("os") or "", device.get("arch") or "", device.get("node") or ""), f_dev, right - PAD),
+                font=f_dev, fill=SUB)
+        dr.text((PAD, dy + 92), "generated by tokenrs 用量", font=f_dev, fill=SUB)
+    else:
+        foot = "更新于 %s" % data.get("updatedAt", "—")
+        dr.text((PAD, H - 44), foot, font=f_small, fill=SUB)
+        tip = "数据来自 tokenrs 网关 /api/v1/usage"
+        tw2 = text_w(dr, tip, f_small)
+        dr.text((W - PAD - tw2, H - 44), tip, font=f_small, fill=SUB)
 
     # ---- 合成悬浮框（整张画布也按 S 倍超采样，最后统一缩回）----
     CWS, CHS = (W + OUT * 2) * S, (H + OUT * 2) * S
@@ -640,7 +810,9 @@ def main():
     is_light = theme_name == "light"
     canvas = bg_small.resize((CWS, CHS), Image.BILINEAR).convert("RGBA")
 
-    alpha = int(255 * panel_alpha)
+    # 面板整体改成「直接透出模糊背景」：磨砂层降到很薄，让壁纸本身成为卡片底色；
+    # 只有一丁点 tint 保底，避免纯壁纸在极端颜色下文字读不清。
+    alpha = int(255 * panel_alpha * 0.35)
     hi_alpha = 46 if is_light else 32
 
     # 1)+2) 投影与高光：在 1/4 分辨率上一起画（都是低频效果），最后只放大一次
