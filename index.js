@@ -18,7 +18,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createAdapter, PROVIDER as TOKENRS_PROVIDER } from './provider.js';
-import { cardModel, renderText, renderImage } from './lib/card.js';
+import { cardModel, renderText, renderImage, disposeRenderer } from './lib/card.js';
 import { createBot, loadTransport } from './lib/onebot.js';
 
 const DEFAULT_BASE = 'https://tokenrs.cc.cd';
@@ -1079,6 +1079,8 @@ export function apply(ctx, config = {}) {
     firstTimer = null; timer = null;
   }
   ctx.effect(() => () => stopTimers());
+  // 常驻渲染 worker 也要跟着插件一起收掉，别留孤儿 python 进程
+  ctx.effect(() => () => { try { disposeRenderer(); } catch { /* 忽略 */ } });
   startTimers();
 
   // ── agent 工具 ───────────────────────────────────────────────────

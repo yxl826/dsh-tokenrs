@@ -63,6 +63,35 @@ window.__ModuleLoader__.load({
       select: { padding: '7px 10px', borderRadius: 8, border: '1px solid ' + BORDER, background: 'transparent', color: FONT, fontSize: 13, fontFamily: 'inherit' },
     };
 
+    // 原生控件（select 下拉、input[type=time] 选择器）的弹出层不受 inline style 控制，
+    // 只跟随 CSS color-scheme。直接读 DSH 自己的主题变量判断明暗：
+    // --dsw-alias-label-primary 在深色主题是浅色字、浅色主题是深色字，必随主题翻转。
+    const rgbLuma = (c) => {
+      const s = String(c || '').trim();
+      let r, g, b;
+      const hex = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(s);
+      if (hex) {
+        const h = hex[1].length === 3 ? hex[1].split('').map((x) => x + x).join('') : hex[1];
+        r = parseInt(h.slice(0, 2), 16); g = parseInt(h.slice(2, 4), 16); b = parseInt(h.slice(4, 6), 16);
+      } else {
+        const m = s.match(/[\d.]+/g);
+        if (!m || m.length < 3) return null;
+        [r, g, b] = m.map(Number);
+      }
+      return 0.299 * r + 0.587 * g + 0.114 * b;
+    };
+    function detectColorScheme() {
+      try {
+        const root = getComputedStyle(document.documentElement);
+        const l = rgbLuma(root.getPropertyValue('--dsw-alias-label-primary'));
+        if (l !== null) return l > 128 ? 'dark' : 'light';
+        const scheme = (root.colorScheme || '').toLowerCase();
+        if (scheme.includes('dark')) return 'dark';
+        if (scheme.includes('light')) return 'light';
+      } catch { /* 忽略 */ }
+      return 'light';
+    }
+
     const pad2 = (n) => String(n).padStart(2, '0');
     const fmtInt = (n) => (Number(n) || 0).toLocaleString('en-US');
     function fmtTok(n) {
@@ -568,7 +597,7 @@ window.__ModuleLoader__.load({
         );
       }) : h('div', { style: S.desc }, '还没有添加 tokenrs 账号。领取每日免费额度（DeepSeek-V4.1-flash）必须用账号登录，API key 不行；多个账号会依次领取。');
 
-      return h('div', { style: S.wrap },
+      return h('div', { style: { ...S.wrap, colorScheme: detectColorScheme() } },
         h('div', { style: S.head }, 'tokenrs 用量与每日领取'),
         h('div', { style: S.hint },
           '用量按 API key 统计（可添加多个 key 一起汇总），只统计上面勾选的模型；每日免费额度（DeepSeek-V4.1-flash，tokenrs 当前发放 1 亿+ tokens）要用账号登录才能领取，可添加多个账号。插件每 '

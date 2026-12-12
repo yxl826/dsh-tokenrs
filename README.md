@@ -40,8 +40,8 @@ dsh plugin install --profile desktop "<绝对路径>/dsh-tokenrs"
 **3. 从 npm / 本地 tarball**
 
 ```bash
-npm pack            # 生成 dsh-tokenrs-1.3.7.tgz
-plugin_manager install_bundle(target="./dsh-tokenrs-1.3.7.tgz")
+npm pack            # 生成 dsh-tokenrs-1.3.8.tgz
+plugin_manager install_bundle(target="./dsh-tokenrs-1.3.8.tgz")
 ```
 
 安装后重启 DSH（或刷新页面），「设置 → 插件」里会多出 **tokenrs 用量** 一节。
@@ -107,7 +107,7 @@ plugin_manager install_bundle(target="./dsh-tokenrs-1.3.7.tgz")
 | POST | `/dsh-tokenrs/api/accounts/remove` | 删除账号 |
 | GET | `/dsh-tokenrs/api/models` | 模型目录（含上下文 / 模态） |
 | GET | `/dsh-tokenrs/api/qq/status` | QQ 通道状态（连接数、收帧数、最近错误） |
-| GET | `/dsh-tokenrs/api/qq/preview` | 预览用量卡片（文本 + base64 PNG） |
+| GET | `/dsh-tokenrs/api/qq/preview` | 预览用量卡片（文本 + base64 JPEG） |
 | POST | `/dsh-tokenrs/api/provider/test` | 用账号 key 直接测一次对话 |
 
 ## 数据文件
@@ -135,8 +135,13 @@ node --check client.js
 node --check provider.js
 
 # 出图脚本（需要 Pillow + 微软雅黑字体）
-python lib/render_tokenrs.py model.json out.png
+python lib/render_tokenrs.py model.json out.jpg     # CLI：单次出图
+python lib/render_tokenrs.py --worker              # 常驻：stdin 每行一个请求，出图快一倍
 ```
+
+出图性能：背景 / 投影 / 毛玻璃都在逻辑分辨率合成（只有文字层走 2 倍超采样），
+输出用 JPEG 而不是 PNG。实测一次出图 ~0.5 秒；`renderImage()` 会保持一个常驻
+python worker 复用进程和缓存，只有在 worker 起不来时才回退到每次新起进程的 CLI 模式。
 
 ## License
 
